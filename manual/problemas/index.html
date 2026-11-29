@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Índice del manual">
-  <p class="side-title">Manual de uso <span class="ver">v3.10.6</span></p>
+  <p class="side-title">Manual de uso <span class="ver">v3.10.8</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Inicio</a></li>
 <li><a href="../instalacion/"><span class="n">01</span>Instalación y primeros pasos</a></li>
@@ -74,11 +74,12 @@
 <h3 id="las-respuestas-de-ollama-tardan-mucho-o-se-cortan">Las respuestas de Ollama tardan mucho o se cortan</h3>
 <p>Sube <code>alpaquitay-ai.requestTimeout</code> (por ejemplo a <code>300000</code>) y, en <strong>Settings → Ollama</strong>, <em>Max output tokens</em>. Con equipos sin GPU dedicada, usa un modelo más pequeño.</p>
 <h3 id="la-tarea-no-pasa-a-done">La tarea no pasa a <em>Done</em></h3>
-<p>Es la compuerta DoD haciendo su trabajo. El chat dice qué la bloquea:</p>
+<p>Es la compuerta DoD haciendo su trabajo. La tarjeta muestra qué la bloquea y el botón <strong>Resolve gate</strong> ejecuta la siguiente acción por ti, sin pasar por el modelo: si el contrato de plataforma no está verificado ejecuta <code>onboard</code>, luego corre el build y los tests (hasta 5 y 10 minutos), guarda la evidencia y mueve la tarjeta a <em>Done</em> si pasan. Si algo falla, el chat indica <strong>la</strong> siguiente acción:</p>
 <ul>
-<li><em>«N diff(s) sin aplicar»</em> → responde <code>si aplicar</code> o <code>no</code>.</li>
-<li><em>«contrato platform sin verificar — corre <code>onboard</code> primero»</em> → ejecuta <code>onboard</code> y confirma el comando de test si te lo pide.</li>
-<li>Falló el build o los tests → lee el <em>postmortem</em> del chat, corrige y vuelve a intentarlo.</li>
+<li><em>«N diff(s) sin aplicar»</em> → abre <strong>Cambios</strong> y usa <em>Revisar, aplicar y comprobar</em>, o responde <code>no</code>. Resolve gate no se salta la revisión.</li>
+<li><em>«'mvn' no se reconoce…»</em> → Maven no está en el PATH de VS Code. Instálalo o fija el wrapper: <code>onboard {&quot;build&quot;:&quot;./mvnw -q package&quot;,&quot;test&quot;:&quot;./mvnw test&quot;}</code>.</li>
+<li><em>«tiempo agotado»</em> → el comando es más lento que el máximo; mídelo en la terminal o fija uno más rápido con <code>onboard {…}</code>.</li>
+<li>Falló el build o los tests → lee el error del chat, corrige y vuelve a pulsar <strong>Resolve gate</strong>.</li>
 </ul>
 <h3 id="build-bloqueado-por-techo-de-deuda"><em>«Build bloqueado por techo de deuda»</em></h3>
 <p>La deuda llegó a 100. Págala: <code>onboard</code> (−10), aplica o descarta los diffs pendientes y cierra tareas con evidencia (−8 cada una). Consulta el estado con <code>deuda</code>. <a href="../arnes/#la-deuda-agentica">Detalle</a></p>
@@ -131,7 +132,7 @@ En <a href="https://github.com/sergioide007/alpaquitay-ai/issues" rel="noopener"
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/es/15-problemas.md">Proponer una mejora a esta página</a>
-  <span>Manual para Alpaquitay AI 3.10.6 · MIT</span>
+  <span>Manual para Alpaquitay AI 3.10.8 · MIT</span>
 </div>
 <nav class="pager" aria-label="Capítulos">
 <a class="prev" href="../referencia/"><span>Anterior</span>Referencia</a>

@@ -8,6 +8,35 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.10.8] — 2026-11-28
+
+### Fixed
+- **A card blocked by the DoD gate can now reach Done.** **Resolve gate** only copied a question into the chat input, which a small local model answered by repeating the blockers. It now runs the next action itself, without a model: it verifies the platform contract (`onboard`) when needed, runs build and tests, records the evidence and lets the same gate decide. Pending diffs still stop it (review is never skipped).
+- The "contrato platform sin verificar" banner stayed on the card after running `onboard`, and a card that finally passed kept the "DoD blocked" state of an earlier attempt. Both are cleared now.
+- Build and test checks used fixed timeouts of 90 s and 120 s, which a real Maven/Gradle project exceeds (the build already runs the suite and `mvn test` runs it again). They now get 5 and 10 minutes, and a timeout is reported as a timeout instead of a failing build.
+- A blocked gate names one precise next action (unapplied diffs, command not on the PATH, timeout, failing tests or build, unverified contract) instead of a generic message.
+- **Spec drafts that copy the prompt template are rejected.** With `qwen2.5-coder-1.5b-instruct` the draft used the example sentence as epic titles and `Feature.java` as a real class. A draft is now rejected when an epic title is a template sentence or a task pasted as a heading, or when it names the example classes of the prompt.
+- The prompt and the base spec use the real package root of the repository (`src/main/java/com/acme/shop`, with its mirrored test folder) instead of generic example paths. "clean code" is treated as a structure request like "Clean Architecture".
+
+### Changed
+- A small local model gets one attempt: if its draft is not valid the harness writes the base spec immediately instead of spending another minute of inference on a retry that does not fix it. Large models keep one repair retry.
+
+---
+
+## [3.10.7] — 2026-11-27
+
+### Fixed
+- **`spec.md` is generated again, and never empty.** Specification generation (Hub **Create with AI** / **Regen**, and `si` after a spec request in the chat) wrote whatever the model returned. A reply without tasks, or a copy of the prompt template, produced an empty or placeholder `spec.md`, replaced the previous spec and still reported "spec.md generado". The result is now checked against the spec contract (at least one epic and three real tasks, no template text); a failing draft gets one repair retry that names the cause, and a second failure produces a base spec built from the workspace evidence, labelled as such in the chat.
+- An empty workspace is no longer told it is an "existing repository" whose project must not be created from scratch: it may start a new project. Existing repositories keep the 3.10.1 grounding (Maven/Gradle/Java layout, Clean Architecture as a gradual refactor, no invented endpoints).
+- **Regen** without a description derives the epics from the repository evidence instead of receiving rules about a request that does not exist.
+- Requests for a `backlog`, user stories, acceptance criteria or a work plan reach the spec flow instead of being written as a prose document, and an explicit "genera un spec…" is no longer captured by the log/error investigation lane.
+
+### Added
+- **Spec versioning.** Each generation stamps `<!-- alpaquitay-spec vN … -->` on the first line (ignored by the board), stores the replaced version in `.alpaquitay/spec-history/`, and carries completed tasks (`- [x]`) over to the new spec.
+- Agentic, FABLE-5 style generation: ground, draft, check, repair, base draft and version, published as live steps in the activity panel and recorded in `.alpaquitay/decisions.jsonl`.
+
+---
+
 ## [3.10.6] — 2026-11-27
 
 ### Fixed

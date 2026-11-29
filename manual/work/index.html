@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Índice del manual">
-  <p class="side-title">Manual de uso <span class="ver">v3.10.6</span></p>
+  <p class="side-title">Manual de uso <span class="ver">v3.10.8</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Inicio</a></li>
 <li><a href="../instalacion/"><span class="n">01</span>Instalación y primeros pasos</a></li>
@@ -184,6 +184,25 @@ Reservas de pistas con pago online y recordatorios por correo.
 </tr>
 </tbody>
 </table></div>
+<h3 id="como-genera-y-versiona-el-spec-el-arnes">Cómo genera y versiona el spec el arnés</h3>
+<p>La IA propone y el arnés decide. Al pulsar <strong>Create with AI</strong> / <strong>Regen</strong>, o al confirmar con <code>si</code> una petición de spec en el chat, Alpaquitay sigue siempre los mismos pasos y los muestra en el panel de actividad:</p>
+<ol>
+<li><strong>Analizar</strong> el workspace otra vez (stack, rutas fuente, manifiestos). Un repositorio existente conserva su lenguaje y su build; una carpeta vacía puede empezar un proyecto nuevo.</li>
+<li><strong>Redactar</strong> el borrador con el modelo activo.</li>
+<li><strong>Comprobar</strong> el borrador: al menos una épica y tres tareas reales, sin textos de plantilla copiados.</li>
+<li><strong>Reparar</strong>: si no cumple, hace un único reintento que explica qué falló.</li>
+<li><strong>Borrador base</strong>: si el modelo sigue sin devolver un spec válido, el arnés escribe un spec base a partir de la evidencia del workspace y lo dice en el chat. Nunca queda un <code>spec.md</code> vacío.</li>
+<li><strong>Versionar</strong>: la versión anterior se guarda en <code>.alpaquitay/spec-history/</code>, las tareas ya completadas (<code>- [x]</code>) se conservan y la primera línea de <code>spec.md</code> lleva un comentario <code>&lt;!-- alpaquitay-spec vN … --&gt;</code> que el tablero ignora.</li>
+</ol>
+<p>Si el proveedor falla (clave inválida, sin red), el error se muestra y <code>spec.md</code> no se toca. Para volver atrás, copia el archivo que quieras desde <code>.alpaquitay/spec-history/</code>.</p>
+<h4 id="modelos-pequenos-1-5b-3b-que-hace-el-arnes-por-ellos">Modelos pequeños (1.5B–3B): qué hace el arnés por ellos</h4>
+<p>Un modelo pequeño no sigue bien un formato estricto ni conoce tu repositorio, así que el arnés hace por él todo lo que se puede verificar. El modelo solo propone; la evidencia la produce código determinista:</p>
+<ul>
+<li><strong>Rutas reales.</strong> El prompt incluye el paquete raíz que el arnés detecta en tu repositorio (por ejemplo <code>src/main/java/com/acme/shop</code>), no nombres de ejemplo. Si aun así el modelo copia <code>Feature.java</code> o pega una tarea como título de épica, el borrador se rechaza.</li>
+<li><strong>Un intento.</strong> Un modelo local no se corrige a sí mismo en una segunda pasada (otro minuto de inferencia): si el primer borrador no es válido, el arnés escribe de inmediato el spec base desde la evidencia del workspace. Los modelos grandes sí tienen un reintento.</li>
+<li><strong>Verificación sin modelo.</strong> <code>onboard</code>, build, tests, DoD y <strong>Resolve gate</strong> no usan el modelo.</li>
+<li><strong>Tareas pequeñas.</strong> Pide una tarea por vez y revisa cada diff; con un modelo pequeño, el valor está en el ciclo corto <em>diff → revisión → evidencia</em>, no en un prompt largo.</li>
+</ul>
 <aside class="callout callout-tip"><p class="callout-title">Consejo</p>
 <p>Una buena especificación tiene tareas pequeñas que empiezan por un verbo y que se pueden verificar: «Validar el correo del formulario de registro» es mejor que «Usuarios». La IA implementa mucho mejor una tarea de un par de archivos que una épica entera.</p>
 </aside>
@@ -239,14 +258,14 @@ Muestra las franjas libres de los próximos 7 días.
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/es/04-work.md">Proponer una mejora a esta página</a>
-  <span>Manual para Alpaquitay AI 3.10.6 · MIT</span>
+  <span>Manual para Alpaquitay AI 3.10.8 · MIT</span>
 </div>
 <nav class="pager" aria-label="Capítulos">
 <a class="prev" href="../arnes/"><span>Anterior</span>Cómo piensa el arnés</a>
 <a class="next" href="../comandos-chat/"><span>Siguiente</span>Comandos del chat</a>
 </nav>
 </article>
-<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#tu-siguiente-paso-siempre-a-la-vista">Tu siguiente paso, siempre a la vista</a></li><li class="l2"><a href="#1-la-especificacion-spec-md">1. La especificación (spec.md)</a></li><li class="l3"><a href="#tres-formas-de-crearla">Tres formas de crearla</a></li><li class="l2"><a href="#2-el-tablero">2. El tablero</a></li><li class="l2"><a href="#3-el-chat">3. El chat</a></li><li class="l2"><a href="#ideas-que-todavia-no-son-tareas">Ideas que todavía no son tareas</a></li><li class="l2"><a href="#enlazar-commits-con-tareas">Enlazar commits con tareas</a></li><li class="l2"><a href="#generate-from-spec-y-validate-against-spec">Generate from Spec y Validate Against Spec</a></li></ul></nav>
+<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#tu-siguiente-paso-siempre-a-la-vista">Tu siguiente paso, siempre a la vista</a></li><li class="l2"><a href="#1-la-especificacion-spec-md">1. La especificación (spec.md)</a></li><li class="l3"><a href="#tres-formas-de-crearla">Tres formas de crearla</a></li><li class="l3"><a href="#como-genera-y-versiona-el-spec-el-arnes">Cómo genera y versiona el spec el arnés</a></li><li class="l2"><a href="#2-el-tablero">2. El tablero</a></li><li class="l2"><a href="#3-el-chat">3. El chat</a></li><li class="l2"><a href="#ideas-que-todavia-no-son-tareas">Ideas que todavía no son tareas</a></li><li class="l2"><a href="#enlazar-commits-con-tareas">Enlazar commits con tareas</a></li><li class="l2"><a href="#generate-from-spec-y-validate-against-spec">Generate from Spec y Validate Against Spec</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>
