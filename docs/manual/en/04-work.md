@@ -74,6 +74,28 @@ Does your project use another name, such as `tasks.md` or `backlog.md`? Change i
 | **Generate Specification (Local Model)** | Your description must not leave your machine. It writes `specs/<name>.md` and never overwrites. | Command Palette or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd>. See [Local engine](../local-engine/). |
 | **By hand** | You already know what you want. | Any editor. Click ↻ in the *Spec* pane to reload. |
 
+### How the harness generates and versions the spec
+
+The AI proposes and the harness decides. When you click **Create with AI** / **Regen**, or confirm a spec request in the chat with `si`, Alpaquitay always follows the same steps and shows them in the activity panel:
+
+1. **Ground** the request: it scans the workspace again (stack, source paths, manifests). An existing repository keeps its language and build; an empty folder may start a new project.
+2. **Draft** with the active model.
+3. **Check** the draft: at least one epic and three real tasks, with no copied template text.
+4. **Repair**: if it fails, one retry that says exactly what was wrong.
+5. **Base draft**: if the model still cannot return a valid spec, the harness writes a base spec from the workspace evidence and says so in the chat. `spec.md` is never left empty.
+6. **Version**: the previous version is stored in `.alpaquitay/spec-history/`, tasks already completed (`- [x]`) are carried over, and the first line of `spec.md` is an `<!-- alpaquitay-spec vN … -->` comment that the board ignores.
+
+If the provider fails (invalid key, no network) the error is shown and `spec.md` is left untouched. To go back, copy the file you want from `.alpaquitay/spec-history/`.
+
+#### Small models (1.5B–3B): what the harness does for them
+
+A small model neither follows a strict format well nor knows your repository, so the harness does everything that can be verified. The model only proposes; the evidence is produced by deterministic code:
+
+- **Real paths.** The prompt carries the package root the harness detects in your repository (for example `src/main/java/com/acme/shop`), not example names. If the model still copies `Feature.java` or pastes a task as an epic title, the draft is rejected.
+- **One attempt.** A local model does not fix itself on a second pass (another minute of inference): if the first draft is not valid, the harness immediately writes the base spec from the workspace evidence. Large models do get one retry.
+- **Verification without a model.** `onboard`, build, tests, DoD and **Resolve gate** do not use the model.
+- **Small tasks.** Ask for one task at a time and review every diff; with a small model the value is in the short *diff → review → evidence* loop, not in a long prompt.
+
 > [!TIP]
 > A good spec has small, verifiable tasks that start with a verb: "Validate the email in the sign-up form" beats "Users". The AI implements a task of a couple of files far better than a whole epic.
 

@@ -21,6 +21,7 @@ import { doraFrom, doraMarkdown } from '../core/platform/Dora';
 import { classifyFailure, postmortemMarkdown } from '../core/platform/Postmortem';
 import { dodGateForDone, dodGateMarkdown } from '../core/sdlc/DefinitionOfDone';
 import { QualityEvidence, QualityCheck, parseQualityEvidence } from '../core/sdlc/QualityEvidence';
+import { nextActionForBlockers } from '../core/sdlc/GateAdvice';
 import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform/DebtTracker';
 import { onboard } from '../core/platform/Onboard';
 import { IdeaInbox } from '../core/reception/IdeaInbox';
@@ -39,6 +40,12 @@ import { emptyEcon, recordLlm, recordLocal, econChip, ECON_FILE, EconState } fro
 import { isUsableRoot, friendlyFsError, workspaceRootHelp, assertWritableRoot } from '../core/WorkspaceRoot';
 import { resolveSourceDirPlaceholder, toWorkspaceRelative } from '../core/WorkspacePath';
 import { specPathHints, sourceRule } from '../core/context/PathHints';
+import {
+  workspaceKind, sanitizeSpec, validateSpec, buildFallbackSpec, carryOverProgress, stampSpec, specVersionOf,
+} from '../core/spec/SpecPipeline';
+import type { WorkspaceKind, SpecCheck, SourceLayout } from '../core/spec/SpecPipeline';
+import { countSpecHistory, snapshotSpec } from '../core/spec/SpecHistory';
+import { detectSourceLayout } from '../core/spec/SourceLayout';
 import type { WorkspaceFingerprint } from '../core/context/WorkspaceFingerprinter';
 import {
   SystemEvidence, SystemNodeSpec,
@@ -97,6 +104,10 @@ function parseComposeServices(content: string): string[] {
   }
   return [...out];
 }
+
+/** A real Maven/Gradle build runs the whole suite: the DoD checks get minutes, not seconds. */
+const BUILD_TIMEOUT_MS = 300_000;
+const TEST_TIMEOUT_MS = 600_000;
 
 export class MainPanel {
   public static current: MainPanel | undefined;
@@ -253,6 +264,7 @@ export class MainPanel {
       case 'run-skill-with-params': return this._handleRunSkill(msg.skillId, msg.params);
       case 'task-correction': return this._handleTaskCorrection(msg.taskId, msg.correction);
       case 'regenerate-spec': return this._handleRegenSpec(msg.context);
+      case 'resolve-gate': return this._handleResolveGate(msg.taskId);
       case 'create-skill': return this._handleCreateSkill(msg.name, msg.description, msg.prompt);
       case 'configure-provider':
         vscode.commands.executeCommand('alpaquitay-ai.configureProvider')
@@ -655,6 +667,7 @@ export class MainPanel {
         const r = await onboard(this.mcpManager, this.git, commandOverrides);
         this._fingerprinter.invalidate();
         this._post({ type: 'chat-chunk', content: r.markdown });
+        await this._clearContractBlockers(r.verified);
       } catch (e) { this._post({ type: 'chat-error', error: e instanceof Error ? e.message : String(e) }); }
       this._post({ type: 'chat-done', model: provider.modelName });
       this._econLocal();
@@ -1075,6 +1088,78 @@ export class MainPanel {
     }
   }
 
+  // -- Resolve gate: the harness runs the next action itself (no LLM involved) -------------
+
+  /**
+   * "Resolve gate" must resolve, not chat: verify the platform contract when needed (onboard), run build and
+   * tests, record the evidence and let the same gate that guards the board decide.  Review and quality gates stay
+   * intact because the completion goes through `_handleTaskStatus('done')`.
+   */
+  private async _handleResolveGate(taskId: string): Promise<void> {
+    const provider = this.aiManager.getActive();
+    const model = provider?.modelName ?? '';
+    const data = await this.specManager.load();
+    const task = data.tasks.find(t => t.id === taskId);
+    if (!task) {
+      this._post({ type: 'chat-error', error: `No encuentro la tarea ${taskId} en spec.md.` });
+      return;
+    }
+    const sessionId = `gate-${taskId}-${Date.now().toString(36)}`;
+    thoughtStream.stepStart(sessionId, 'gate');
+    this._post({ type: 'chat-chunk', content: `**Resolve gate · ${task.id}** — ${task.title}\n` });
+    try {
+      if (this._pendingDiffCountForTask(taskId) === 0) {
+        const fp = await this._fingerprinter.refresh();
+        const hasCode = await this._isCodeProject(fp);
+        let contract: PlatformContract | null = null;
+        try { contract = await readPlatformContract(this.mcpManager, fp); } catch { /* onboard lo reconstruye */ }
+        if (hasCode && !(contract && isPlatformContractVerified(contract))) {
+          thoughtStream.progress(sessionId, 'gate', 'Verificando el contrato de plataforma (onboard)');
+          this._post({ type: 'chat-chunk', content: '\n_El contrato de plataforma no está verificado: ejecuto `onboard`…_' });
+          const report = await onboard(this.mcpManager, this.git);
+          this._fingerprinter.invalidate();
+          this._post({ type: 'chat-chunk', content: `\n> Contrato: \`${report.testCmd}\` ${report.verified ? 'verificado' : 'sin verificar'}` });
+          if (!report.verified) {
+            this._post({ type: 'chat-chunk', content: '\n\n**Siguiente acción:** el stack no se pudo detectar. Envía `onboard {"build":"comando","test":"comando"}` con tus comandos y pulsa **Resolve gate**.' });
+            thoughtStream.stepDone(sessionId, 'gate', false);
+            this._post({ type: 'chat-done', model });
+            return;
+          }
+          await this._clearContractBlockers(true);
+        }
+      }
+      thoughtStream.progress(sessionId, 'gate', 'Ejecutando build y tests');
+      await this._handleTaskStatus(taskId, 'done');
+      const after = (await this.specManager.load()).tasks.find(t => t.id === taskId);
+      const passed = !!after && (after.done || after.status === 'done');
+      if (passed) {
+        this._post({ type: 'chat-chunk', content: `\n\n**${task.id} verificada**: build y tests en verde. Movida a Done.` });
+      }
+      thoughtStream.stepDone(sessionId, 'gate', passed);
+    } catch (err) {
+      thoughtStream.stepDone(sessionId, 'gate', false);
+      this._post({ type: 'chat-error', error: err instanceof Error ? err.message : String(err) });
+    }
+    this._post({ type: 'chat-done', model });
+  }
+
+  /** After `onboard` the stored "contrato sin verificar" banner of every card is obsolete: remove it and refresh the board. */
+  private async _clearContractBlockers(verified: boolean): Promise<void> {
+    if (!verified) { return; }
+    const data = await this.specManager.load();
+    for (const task of data.tasks) {
+      const entry = this._memory.get('config', `dod-blockers:${task.id}`);
+      if (!entry) { continue; }
+      try {
+        const parsed: unknown = JSON.parse(entry.value);
+        if (!Array.isArray(parsed)) { continue; }
+        const remaining = parsed.filter((b): b is string => typeof b === 'string' && !/contrato platform sin verificar/i.test(b));
+        if (remaining.length !== parsed.length) { await this._storeGateBlockers(task.id, remaining); }
+      } catch { /* malformed gate detail is ignored */ }
+    }
+    await this._sendSpec();
+  }
+
   // -- Task status - triggers AI work when moved to In Progress ---------------
 
   private async _handleTaskStatus(taskId: string, status: TaskStatus): Promise<void> {
@@ -1100,7 +1185,7 @@ export class MainPanel {
         await this._storeGateBlockers(task.id, gate.blockers);
         if (task.done) { await this.specManager.updateTaskDone(task, false); }
         this.specManager.setBoardStatus(taskId, 'in-progress');
-        this._post({ type: 'chat-chunk', content: `${dodGateMarkdown(gate)}\n\n_La tarea **${task.id}** no se marca done. Resuelve los diffs pendientes, ejecuta \`onboard\` o corrige build/tests según corresponda._` });
+        this._post({ type: 'chat-chunk', content: `${dodGateMarkdown(gate)}\n\n_La tarea **${task.id}** no se marca done._\n\n**Siguiente acción:** ${nextActionForBlockers(gate.blockers)}` });
         if (pendingDiffs > 0) {
           this._post({ type: 'task-work-review', taskId: task.id, title: task.title, files: pendingDiffs });
         } else {
@@ -1118,6 +1203,8 @@ export class MainPanel {
       this.specManager.setBoardStatus(taskId, 'done');
       this._post({ type: 'spec-data', data });
       this.specManager.updateTaskDone(task, true).catch(() => { });
+      // Without this the card keeps the "DoD blocked" banner of an earlier attempt even though the gate passed.
+      this._post({ type: 'task-work-done', taskId, title: task.title });
       this._trackDebt('done-verificado').catch(() => { });
       return;
     }
@@ -1353,12 +1440,13 @@ export class MainPanel {
     return s.replace(/\x1B\[[0-9;]*[mGKF]/g, '');
   }
 
-  private async _runCommand(cmd: string, timeoutMs = 90_000): Promise<{ success: boolean; output: string }> {
+  private async _runCommand(cmd: string, timeoutMs = 90_000): Promise<{ success: boolean; output: string; timedOut?: boolean }> {
     const { exec } = await import('child_process');
     return new Promise(resolve => {
       exec(cmd, { cwd: this.workspaceRoot, timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
         const raw = this._stripAnsi((stdout ?? '') + (stderr ?? '')).trim();
-        resolve({ success: !err, output: raw.slice(0, 4000) });
+        // `killed` is set by Node when the timeout fired: a slow build is not a failing build.
+        resolve({ success: !err, output: raw.slice(0, 4000), timedOut: !!err && (err as { killed?: boolean }).killed === true });
       });
     });
   }
@@ -1468,11 +1556,11 @@ export class MainPanel {
     // ── Build ──────────────────────────────────────────────────────────────────
     if (cmds.build) {
       this._post({ type: 'chat-chunk', content: `\n\n*Build: \`${cmds.build}\`...*` });
-      const res = await this._runCommand(cmds.build, 90_000);
+      const res = await this._runCommand(cmds.build, BUILD_TIMEOUT_MS);
       build = {
         command: cmds.build,
         status: res.success ? 'passed' : 'failed',
-        ...(!res.success ? { detail: res.output.slice(-500) || 'exit code no-cero' } : {}),
+        ...(!res.success ? { detail: res.timedOut ? `tiempo agotado tras ${BUILD_TIMEOUT_MS / 1000}s` : (res.output.slice(-500) || 'exit code no-cero') } : {}),
       };
 
       this._post({
@@ -1486,11 +1574,11 @@ export class MainPanel {
     // ── Tests ──────────────────────────────────────────────────────────────────
     if (cmds.test) {
       this._post({ type: 'chat-chunk', content: `\n\n*Tests: \`${cmds.test}\`...*` });
-      const res = await this._runCommand(cmds.test, 120_000);
+      const res = await this._runCommand(cmds.test, TEST_TIMEOUT_MS);
       tests = {
         command: cmds.test,
         status: res.success ? 'passed' : 'failed',
-        ...(!res.success ? { detail: res.output.slice(-500) || 'exit code no-cero' } : {}),
+        ...(!res.success ? { detail: res.timedOut ? `tiempo agotado tras ${TEST_TIMEOUT_MS / 1000}s` : (res.output.slice(-500) || 'exit code no-cero') } : {}),
       };
       this._post({
         type: 'chat-chunk',
@@ -1900,22 +1988,44 @@ export class MainPanel {
   // Canonical format template injected into every spec-generation prompt so the model
   // knows exactly what structure is required and doesn't invent RNF_XX / #### styles.
   // Paths are stack-aware examples, never a reason to scaffold a different project.
-  private _specFormatTemplate(fp: WorkspaceFingerprint | null): string {
+  private _specFormatTemplate(fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null): string {
     const h = specPathHints(fp);
+    // The real package root beats the generic example: a small model copies the example verbatim.
+    const domainPath = layout ? `${layout.mainRoot}/domain` : h.component;
+    const infraPath = layout ? `${layout.mainRoot}/infrastructure` : h.endpoint;
+    const testPath = layout?.testRoot ?? h.test;
+    if (kind === 'greenfield') {
+      // Empty workspace: the first epic is the project base, so a new project is a valid answer.
+      return (
+        `## Epic: Base del proyecto\n` +
+        `- [ ] Crear la estructura inicial del proyecto y su configuración de build\n` +
+        `- [ ] Implementar el modelo principal de la solicitud\n\n` +
+        `## Epic: Funcionalidad principal\n` +
+        `- [ ] Implementar el primer flujo completo de la solicitud\n` +
+        `- [ ] Cubrir el flujo con una prueba automatizada\n`
+      );
+    }
     return (
       `## Epic: [resultado solicitado]\n` +
-      `- [ ] Implementar el cambio de dominio en una ruta real como ${h.component}\n` +
-      `- [ ] Adaptar la capa necesaria en una ruta real como ${h.endpoint}\n` +
-      `- [ ] Cubrir el cambio con una prueba en una ruta real como ${h.test}\n\n` +
+      `- [ ] Implementar el cambio de dominio en una ruta real como ${domainPath}\n` +
+      `- [ ] Adaptar la capa necesaria en una ruta real como ${infraPath}\n` +
+      `- [ ] Cubrir el cambio con una prueba en una ruta real como ${testPath}\n\n` +
       `## Epic: [validación del cambio]\n` +
       `- [ ] Ejecutar la comprobación de build y pruebas propia del repositorio\n`
     );
   }
 
   /** Compact, factual context that keeps even a small local model grounded. */
-  private _specWorkspaceContext(fp: WorkspaceFingerprint | null): string {
+  private _specWorkspaceContext(fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null): string {
     if (!fp) {
       return 'No se pudo leer el workspace. No inventes un stack ni inicialices un proyecto nuevo; limita el spec a la solicitud del usuario.';
+    }
+    if (kind === 'greenfield') {
+      return [
+        'WORKSPACE NUEVO — no hay código fuente ni manifiestos de build detectados.',
+        '- Es válido proponer la estructura inicial del proyecto y elegir un stack coherente con la solicitud.',
+        '- Si la solicitud nombra un lenguaje o framework, úsalo; si no, elige uno habitual y sencillo.'
+      ].join('\n');
     }
     const languages = fp.languages.map(language => `${language.name} (${language.pct}%)`).join(', ') || 'sin archivos fuente detectados';
     const frameworks = fp.frameworks.join(', ') || 'sin framework detectado';
@@ -1928,6 +2038,7 @@ export class MainPanel {
       `- Frameworks detectados: ${frameworks}`,
       `- Rutas fuente detectadas: ${sources}`,
       `- Manifiestos/entradas: ${entries}`,
+      ...(layout ? [`- Paquete raíz real: ${layout.mainRoot}${layout.testRoot ? ` · pruebas: ${layout.testRoot}` : ''} (los destinos de los cambios van dentro de estas rutas; no uses nombres de ejemplo)`] : []),
       '- Conserva el lenguaje, build, framework y contratos actuales. No propongas scaffold, migración de lenguaje ni dependencias que no sean necesarias para la solicitud.'
     ].join('\n');
   }
@@ -1936,19 +2047,28 @@ export class MainPanel {
     return /clean\s+architecture|arquitectura\s+limpia|hexagonal|ports?\s+and\s+adapters|puertos?\s+y\s+adaptadores/i.test(context);
   }
 
-  private _specScopeRule(context: string): string {
+  private _specScopeRule(context: string, kind: WorkspaceKind = 'existing'): string {
     if (this._isArchitectureRequest(context)) {
       return 'La solicitud es una reestructuración arquitectónica de un repositorio existente: propone inventario, destino de las capas, migración gradual, actualización de imports y pruebas. No crees un proyecto Maven/Spring Boot nuevo ni inventes endpoints, entidades o funcionalidades ajenas a la solicitud.';
+    }
+    if (!context.trim()) {
+      // "Regenerate" without a description: derive the epics from the repository, do not invent a product.
+      return kind === 'greenfield'
+        ? 'No hay solicitud explícita ni código: propone la base mínima de un proyecto (estructura, build, pruebas, README) sin inventar funcionalidades de negocio.'
+        : 'No hay solicitud explícita: deriva las épicas de la evidencia del repositorio (módulos existentes, pruebas faltantes, deuda técnica visible y siguientes pasos naturales) sin inventar funcionalidades nuevas.';
+    }
+    if (kind === 'greenfield') {
+      return 'Cubre lo que pide la solicitud empezando por el esqueleto mínimo del proyecto; no agregues autenticación, base de datos ni integraciones que la solicitud no mencione.';
     }
     return 'Propón sólo cambios necesarios para la solicitud; no añadas una API, autenticación, una base de datos ni funcionalidades de ejemplo si el usuario no las pidió.';
   }
 
-  private _buildSpecPrompt(context: string, small: boolean, fp: WorkspaceFingerprint | null = null): string {
+  private _buildSpecPrompt(context: string, small: boolean, fp: WorkspaceFingerprint | null = null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null): string {
     const ctxSlice = context.slice(0, 1000);
-    const template = this._specFormatTemplate(fp);
+    const template = this._specFormatTemplate(fp, kind, layout);
     const rule = sourceRule(fp);
-    const workspace = this._specWorkspaceContext(fp);
-    const scope = this._specScopeRule(context);
+    const workspace = this._specWorkspaceContext(fp, kind, layout);
+    const scope = this._specScopeRule(context, kind);
     if (small) {
       return context
         ? `Write a spec.md for this user request: ${ctxSlice}\n\n` +
@@ -1961,7 +2081,7 @@ export class MainPanel {
         `- ${rule}\n` +
         `- Write 3 epics with 3 tasks each\n` +
         `- Output ONLY the spec.md content`
-        : `Write a spec.md for the existing software project.\n\nVERIFIED WORKSPACE CONTEXT:\n${workspace}\n\n` +
+        : `Write a spec.md for the ${kind === 'greenfield' ? 'new' : 'existing'} software project.\n\nVERIFIED WORKSPACE CONTEXT:\n${workspace}\n\n` +
         `EXACT FORMAT:\n${template}\n` +
         `Rules:\n- ${rule}\n` +
         `- ${scope}\n` +
@@ -1979,7 +2099,7 @@ export class MainPanel {
       `- ${rule}\n` +
       `- Mínimo 3 épicas con 3-5 tareas cada una\n` +
       `- Escribe ÚNICAMENTE el contenido del spec.md, sin texto adicional`
-      : `Genera un spec.md inicial para este proyecto de software existente.\n\nCONTEXTO VERIFICADO DEL WORKSPACE:\n${workspace}\n\n` +
+      : `Genera un spec.md inicial para este proyecto de software ${kind === 'greenfield' ? 'nuevo' : 'existente'}.\n\nCONTEXTO VERIFICADO DEL WORKSPACE:\n${workspace}\n\n` +
       `FORMATO EXACTO:\n${template}\n` +
       `Reglas:\n- ${rule}\n` +
       `- ${scope}\n` +
@@ -1987,18 +2107,35 @@ export class MainPanel {
       `3-4 tareas por épica. Solo el contenido del spec.md.`;
   }
 
-  private _buildSpecRetryPrompt(context: string, fp: WorkspaceFingerprint | null): string {
-    return `El borrador anterior no tuvo suficientes tareas válidas. Regenera el spec.md desde cero para: ${context.slice(0, 1000) || 'la solicitud actual'}\n\n` +
-      `CONTEXTO VERIFICADO DEL WORKSPACE:\n${this._specWorkspaceContext(fp)}\n\n` +
-      `FORMATO OBLIGATORIO:\n${this._specFormatTemplate(fp)}\n` +
+  private _buildSpecRetryPrompt(context: string, fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), problems: string[] = [], layout: SourceLayout | null = null): string {
+    const why = problems.length ? `Motivo: ${problems.join('; ')}.\n` : '';
+    return `El borrador anterior no es un spec válido. ${why}Regenera el spec.md desde cero para: ${context.slice(0, 1000) || 'la solicitud actual'}\n\n` +
+      `CONTEXTO VERIFICADO DEL WORKSPACE:\n${this._specWorkspaceContext(fp, kind, layout)}\n\n` +
+      `FORMATO OBLIGATORIO:\n${this._specFormatTemplate(fp, kind, layout)}\n` +
       `Reglas:\n` +
-      `- ${this._specScopeRule(context)}\n` +
+      `- ${this._specScopeRule(context, kind)}\n` +
       `- ${sourceRule(fp)}\n` +
       `- Usa ## para 3 épicas y 3 tareas concretas por épica.\n` +
       `- No copies los nombres de ejemplo literalmente; adáptalos a la solicitud y al repositorio.\n` +
+      `- Nunca dejes textos entre corchetes [ ] como nombre de épica.\n` +
       `- Devuelve únicamente el contenido de spec.md.`;
   }
 
+  /** Names of the root entries (best-effort): lets the harness tell an empty folder from a repository without a manifest. */
+  private async _rootNames(): Promise<string[]> {
+    try {
+      const entries = await this.mcpManager.executeTool('filesystem', 'list_files', { path: '.' }) as Array<{ name: string }>;
+      return entries.map(e => e.name);
+    } catch { return []; }
+  }
+
+  /**
+   * Agentic spec generation (FABLE-5 · Astra harness): ground -> draft -> check -> repair -> base draft -> version.
+   *  - The model proposes; the harness validates it against the spec contract (see SpecPipeline).
+   *  - A draft that fails twice is replaced by a deterministic spec built from the workspace evidence, so
+   *    "generate spec" never leaves an empty board and never overwrites a good spec with an invalid one.
+   *  - The previous spec is versioned (.alpaquitay/spec-history) and its completed tasks are carried over.
+   */
   private async _handleRegenSpec(context: string): Promise<void> {
     const provider = this.aiManager.getActive();
     if (!provider) { return; }
@@ -2013,32 +2150,104 @@ export class MainPanel {
 
     const activeModelName = provider.modelName;
     const small = isSmallModel(activeModelName);
-    // A regeneration must examine the workspace again: a persisted/cached scan may
-    // describe the project before the user opened or reorganized it.
-    let specFp: WorkspaceFingerprint | null = null;
-    try { specFp = await this._fingerprinter.refresh(); } catch { /* sin fingerprint: placeholders neutros */ }
-    const prompt = this._buildSpecPrompt(context, small, specFp);
+    const sessionId = `spec-${Date.now().toString(36)}`;
+    const phase = (step: string, message: string): void => {
+      thoughtStream.stepStart(sessionId, step);
+      thoughtStream.progress(sessionId, step, message);
+    };
+    const phaseDone = (step: string, ok: boolean): void => thoughtStream.stepDone(sessionId, step, ok);
+    const callModel = async (prompt: string, maxTokens: number, temperature: number): Promise<string> => {
+      const raw = await provider.complete(prompt, { maxTokens, temperature });
+      void Promise.resolve(this._econLlm?.(prompt.length, raw.length)).catch(() => { });
+      return raw;
+    };
+    // normalizeSpecContent -> sanitizeSpec -> deduplicateSpecTasks -> contract check.
+    let leakTokens: string[] = [];
+    const refine = (raw: string): { markdown: string; check: SpecCheck } => {
+      const normalized = normalizeSpecContent(raw);
+      const markdown = deduplicateSpecTasks(sanitizeSpec(normalized));
+      const check = validateSpec(markdown, leakTokens);
+      // Sanitising strips copied template text, which would hide the real cause from the repair prompt.
+      const copied = validateSpec(normalized, leakTokens).problems.find(problem => /plantillas|ejemplo del prompt/.test(problem));
+      return { markdown, check: check.ok || !copied ? check : { ...check, problems: [...new Set([copied, ...check.problems])] } };
+    };
 
     try {
-      let content = await provider.complete(prompt, { maxTokens: small ? 800 : 2048, temperature: small ? 0.05 : 0.3 });
+      // 1. Ground: a regeneration must examine the workspace again; a persisted scan may predate the user's changes.
+      phase('ground', 'Analizando el workspace');
+      let specFp: WorkspaceFingerprint | null = null;
+      try { specFp = await this._fingerprinter.refresh(); } catch { /* sin fingerprint: contexto neutro */ }
+      const kind = workspaceKind(specFp, await this._rootNames());
+      const layout: SourceLayout | null = kind === 'existing' ? await detectSourceLayout(this.mcpManager, specFp).catch(() => null) : null;
+      // Example names of the prompt template ("Feature.java"): never a real destination unless the user wrote them.
+      const requestLower = context.toLowerCase();
+      const hints = specPathHints(specFp);
+      leakTokens = [hints.component, hints.endpoint, hints.validator, hints.test]
+        .map(hint => /Feature/.test(hint) ? (hint.split('/').pop() ?? hint) : hint)   // Java: "Feature.java"; others: the full example path
+        .filter(token => token.length > 3 && !requestLower.includes(token.toLowerCase()));
+      phaseDone('ground', true);
 
-      // Normalize format: converts numbered lists, plain bullets, h1 headings, etc.
-      // into the canonical `- [ ] task` format before checking or saving.
-      content = normalizeSpecContent(content);
+      // 2. Draft.
+      phase('draft', `Redactando el spec con ${activeModelName}`);
+      let draft = refine(await callModel(this._buildSpecPrompt(context, small, specFp, kind, layout), small ? 800 : 2048, small ? 0.05 : 0.3));
+      phaseDone('draft', draft.check.ok);
 
-      // Retry once when fewer than 3 parseable checkbox tasks remain after normalization.
-      const taskCount = (content.match(/^\s*[-*]\s+\[([ x])\]\s*.+/gim) ?? []).length;
-      if (taskCount < 3) {
-        const retryPrompt = this._buildSpecRetryPrompt(context, specFp);
-        content = await provider.complete(retryPrompt, { maxTokens: small ? 600 : 1500, temperature: 0.05 });
-        content = normalizeSpecContent(content);
+      // 3. Repair: one retry that names exactly what was wrong.  A small local model does not fix itself on a
+      //    second pass (it costs another minute of inference), so it goes straight to the evidence-based base draft.
+      let retryFailure = '';
+      if (!draft.check.ok && !small) {
+        phase('repair', 'El borrador no cumple el formato; reintentando');
+        try {
+          draft = refine(await callModel(this._buildSpecRetryPrompt(context, specFp, kind, draft.check.problems, layout), 1500, 0.05));
+        } catch (err) { retryFailure = err instanceof Error ? err.message : String(err); }
+        phaseDone('repair', draft.check.ok);
       }
 
-      content = deduplicateSpecTasks(content);
-      await this.specManager.create(content);
+      // 4. Base draft: deterministic, grounded in the evidence, always labelled as such.
+      let content = draft.markdown;
+      let check = draft.check;
+      let source: 'model' | 'harness' = 'model';
+      const problems = [...check.problems, ...(retryFailure ? [`el reintento falló: ${retryFailure}`] : [])];
+      if (!check.ok) {
+        phase('fallback', 'Generando un spec base desde la evidencia del workspace');
+        content = deduplicateSpecTasks(buildFallbackSpec(context, specFp, kind, layout));
+        check = validateSpec(content);
+        source = 'harness';
+        phaseDone('fallback', check.ok);
+      }
+
+      // 5. Version: snapshot what is replaced, carry over completed work, stamp the new version.
+      phase('version', 'Versionando spec.md');
+      const previous = await this.specManager.load();
+      const previousMarkdown = previous.exists ? previous.markdown : '';
+      const previousVersion = specVersionOf(previousMarkdown);
+      const version = Math.max(previousVersion, await countSpecHistory(this.mcpManager)) + 1;
+      const snapshot = previousMarkdown.trim() ? await snapshotSpec(this.mcpManager, previousMarkdown, previousVersion) : null;
+      const carried = carryOverProgress(previousMarkdown, content);
+      const stamped = stampSpec(carried.markdown, { version, source, iso: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+      await this.specManager.create(stamped);
+      phaseDone('version', true);
       await this._sendSpec();
-      const preview = content.slice(0, 600) + (content.length > 600 ? '\n...' : '');
-      this._post({ type: 'chat-chunk', content: `**spec.md generado**\n\`\`\`markdown\n${preview}\n\`\`\`` });
+
+      // 6. Report: what was produced, from whom, and how to go back.
+      const origin = source === 'model'
+        ? `modelo (${activeModelName})`
+        : `base del harness (el modelo no devolvió un spec válido: ${problems.join('; ') || 'sin detalle'})`;
+      const notes: string[] = [`Fuente: ${origin}`];
+      if (snapshot) { notes.push(`Versión anterior guardada en \`${snapshot}\``); }
+      else if (previousMarkdown.trim()) { notes.push('No se pudo guardar la versión anterior en el historial'); }
+      if (carried.carried > 0) { notes.push(`${carried.carried} tarea(s) completada(s) conservada(s)`); }
+      const body = stamped.replace(/^<!--[^\n]*-->\n/, '');
+      const preview = body.slice(0, 600) + (body.length > 600 ? '\n...' : '');
+      this._post({
+        type: 'chat-chunk',
+        content: `**spec.md generado** · v${version} · ${check.epics} épica(s) · ${check.tasks} tarea(s)\n${notes.map(n => `> ${n}`).join('\n')}\n\`\`\`markdown\n${preview}\n\`\`\``,
+      });
+      logDecision(this.mcpManager, context || 'regenerate-spec', {
+        route: 'spec', lane: 'build', confidence: 1,
+        reasons: [`spec v${version}`, `source:${source}`, `tasks:${check.tasks}`, ...problems.slice(0, 2)],
+        needsConfirm: false, chip: 'Build · spec',
+      }, { stack: specFp?.frameworks[0], sources: specFp?.sourceDirs.join(','), policy: 'allow', checkpoint: snapshot ?? 'spec-new' }).catch(() => { });
       this._post({ type: 'chat-done', model: activeModelName });
     } catch (err) {
       this._post({ type: 'chat-error', error: err instanceof Error ? err.message : String(err) });
@@ -4377,7 +4586,7 @@ function renderBoard() {
         </details>
         \${w ? '<div class="card-working"><div class="thinking"><span></span><span></span><span></span></div> working...</div>' : ''}
         \${r ? '<div class="card-review">Review required · apply diff</div><div class="card-actions"><button class="hux-card-btn" type="button" data-review-task="1">Review changes</button></div>' : ''}
-        \${b ? '<div class="card-review">DoD blocked · no pending files</div><div class="trace-muted">'+esc((blockedTasks.get(t.id)||t.gateBlockers||[])[0]||'Review the DoD evidence.')+'</div><div class="card-actions"><button class="hux-card-btn" type="button" data-resolve-task="1">Resolve gate</button></div>' : ''}
+        \${b ? '<div class="card-review">DoD blocked</div><div class="trace-muted">'+esc((blockedTasks.get(t.id)||t.gateBlockers||[]).slice(0,3).join(' · ')||'Review the DoD evidence.')+'</div><div class="card-actions"><button class="hux-card-btn" type="button" data-resolve-task="1">Resolve gate</button></div>' : ''}
         \${(!w && !r && !b && st!=='done') ? '<div class="card-actions"><button class="hux-card-btn primary" type="button" data-start-task="'+esc(t.id)+'">'+(st==='in-progress'?'Resume':'Start')+'</button></div>' : ''}
         <label class="sr-only" for="move-\${esc(t.id)}">Move \${esc(t.title)}</label>
         <select class="card-move-select" id="move-\${esc(t.id)}" data-task-status data-task-id="\${esc(t.id)}" aria-label="Move \${esc(t.title)} to another lane">
@@ -4389,7 +4598,7 @@ function renderBoard() {
     }).join('') : '<div class="board-empty">No tasks</div>';
   });
   document.querySelectorAll('[data-resolve-task]').forEach(btn => btn.addEventListener('click', e => {
-    e.stopPropagation(); const id=btn.closest('.card')?.dataset.id; const task=(S.spec?.tasks||[]).find(t=>t.id===id); const blockers=blockedTasks.get(id)||task?.gateBlockers||[]; switchTab('studio'); chatInput.value='Help me resolve the DoD gate for '+id+'. Blocker: '+(blockers[0]||'unknown')+'. Give the precise next action and preserve review and quality gates.'; chatInput.focus();
+    e.stopPropagation(); const id=btn.closest('.card')?.dataset.id; if(!id) return; switchTab('studio'); addMessage('user','Resolve gate · '+id); vscode.postMessage({ type:'resolve-gate', taskId:id });
   }));
   document.querySelectorAll('[data-open-adr]').forEach(btn => btn.addEventListener('click', e => {
     e.stopPropagation(); vscode.postMessage({ type:'open-adr', path:btn.dataset.openAdr });

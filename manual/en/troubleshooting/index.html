@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Manual contents">
-  <p class="side-title">User manual <span class="ver">v3.10.6</span></p>
+  <p class="side-title">User manual <span class="ver">v3.10.8</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Home</a></li>
 <li><a href="../installation/"><span class="n">01</span>Installation and first steps</a></li>
@@ -74,11 +74,12 @@
 <h3 id="ollama-answers-take-very-long-or-are-cut-off">Ollama answers take very long or are cut off</h3>
 <p>Raise <code>alpaquitay-ai.requestTimeout</code> (for example to <code>300000</code>) and, in <strong>Settings → Ollama</strong>, <em>Max output tokens</em>. On machines without a dedicated GPU, use a smaller model.</p>
 <h3 id="the-task-never-reaches-done">The task never reaches <em>Done</em></h3>
-<p>That is the DoD gate doing its job. The chat says what blocks it:</p>
+<p>That is the DoD gate doing its job. The card shows what blocks it, and the <strong>Resolve gate</strong> button runs the next action for you, without going through the model: if the platform contract is not verified it runs <code>onboard</code>, then it runs the build and the tests (up to 5 and 10 minutes), records the evidence and moves the card to <em>Done</em> when they pass. If something fails, the chat names <strong>the</strong> next action:</p>
 <ul>
-<li><em>«N diff(s) sin aplicar»</em> (unapplied diffs) → reply <code>si aplicar</code> or <code>no</code>.</li>
-<li><em>«contrato platform sin verificar — corre <code>onboard</code> primero»</em> (platform contract not verified) → run <code>onboard</code> and confirm the test command if asked.</li>
-<li>Build or tests failed → read the postmortem in the chat, fix it and try again.</li>
+<li><em>«N diff(s) sin aplicar»</em> (unapplied diffs) → open <strong>Changes</strong> and use <em>Revisar, aplicar y comprobar</em>, or reply <code>no</code>. Resolve gate never skips the review.</li>
+<li><em>«'mvn' no se reconoce…»</em> (command not found) → Maven is not on VS Code's PATH. Install it or pin the wrapper: <code>onboard {&quot;build&quot;:&quot;./mvnw -q package&quot;,&quot;test&quot;:&quot;./mvnw test&quot;}</code>.</li>
+<li><em>«tiempo agotado»</em> (timeout) → the command is slower than the limit; time it in the terminal or pin a faster one with <code>onboard {…}</code>.</li>
+<li>Build or tests failed → read the error in the chat, fix it and press <strong>Resolve gate</strong> again.</li>
 </ul>
 <h3 id="build-bloqueado-por-techo-de-deuda-build-blocked-by-the-debt-ceiling"><em>«Build bloqueado por techo de deuda»</em> (Build blocked by the debt ceiling)</h3>
 <p>Debt reached 100. Pay it down: <code>onboard</code> (−10), apply or discard the pending diffs and close tasks with evidence (−8 each). Check the status with <code>deuda</code>. <a href="../harness/#agentic-debt">Details</a></p>
@@ -133,7 +134,7 @@ In <a href="https://github.com/sergioide007/alpaquitay-ai/issues" rel="noopener"
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/en/15-troubleshooting.md">Suggest an improvement to this page</a>
-  <span>Manual for Alpaquitay AI 3.10.6 · MIT</span>
+  <span>Manual for Alpaquitay AI 3.10.8 · MIT</span>
 </div>
 <nav class="pager" aria-label="Chapters">
 <a class="prev" href="../reference/"><span>Previous</span>Reference</a>

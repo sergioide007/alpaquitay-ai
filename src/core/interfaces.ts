@@ -204,6 +204,7 @@ export type WebviewMessage =
   | { type: 'configure-provider' }
   | { type: 'switch-provider'; providerType: ProviderType }
   | { type: 'regenerate-spec'; context: string }
+  | { type: 'resolve-gate'; taskId: string }
   | { type: 'create-skill'; name: string; description: string; prompt: string }
   | { type: 'load-settings' }
   | { type: 'save-settings'; settings: Record<string, unknown> }

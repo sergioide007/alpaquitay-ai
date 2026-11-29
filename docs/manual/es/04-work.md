@@ -74,6 +74,28 @@ Reglas del formato:
 | **Generate Specification (Local Model)** | Quieres que tu descripción no salga del equipo. Escribe `specs/<nombre>.md` y nunca sobrescribe. | Paleta de comandos o <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd>. Ver [Motor local](../motor-local/). |
 | **A mano** | Ya sabes lo que quieres. | Cualquier editor. Pulsa ↻ en el panel *Spec* para recargar. |
 
+### Cómo genera y versiona el spec el arnés
+
+La IA propone y el arnés decide. Al pulsar **Create with AI** / **Regen**, o al confirmar con `si` una petición de spec en el chat, Alpaquitay sigue siempre los mismos pasos y los muestra en el panel de actividad:
+
+1. **Analizar** el workspace otra vez (stack, rutas fuente, manifiestos). Un repositorio existente conserva su lenguaje y su build; una carpeta vacía puede empezar un proyecto nuevo.
+2. **Redactar** el borrador con el modelo activo.
+3. **Comprobar** el borrador: al menos una épica y tres tareas reales, sin textos de plantilla copiados.
+4. **Reparar**: si no cumple, hace un único reintento que explica qué falló.
+5. **Borrador base**: si el modelo sigue sin devolver un spec válido, el arnés escribe un spec base a partir de la evidencia del workspace y lo dice en el chat. Nunca queda un `spec.md` vacío.
+6. **Versionar**: la versión anterior se guarda en `.alpaquitay/spec-history/`, las tareas ya completadas (`- [x]`) se conservan y la primera línea de `spec.md` lleva un comentario `<!-- alpaquitay-spec vN … -->` que el tablero ignora.
+
+Si el proveedor falla (clave inválida, sin red), el error se muestra y `spec.md` no se toca. Para volver atrás, copia el archivo que quieras desde `.alpaquitay/spec-history/`.
+
+#### Modelos pequeños (1.5B–3B): qué hace el arnés por ellos
+
+Un modelo pequeño no sigue bien un formato estricto ni conoce tu repositorio, así que el arnés hace por él todo lo que se puede verificar. El modelo solo propone; la evidencia la produce código determinista:
+
+- **Rutas reales.** El prompt incluye el paquete raíz que el arnés detecta en tu repositorio (por ejemplo `src/main/java/com/acme/shop`), no nombres de ejemplo. Si aun así el modelo copia `Feature.java` o pega una tarea como título de épica, el borrador se rechaza.
+- **Un intento.** Un modelo local no se corrige a sí mismo en una segunda pasada (otro minuto de inferencia): si el primer borrador no es válido, el arnés escribe de inmediato el spec base desde la evidencia del workspace. Los modelos grandes sí tienen un reintento.
+- **Verificación sin modelo.** `onboard`, build, tests, DoD y **Resolve gate** no usan el modelo.
+- **Tareas pequeñas.** Pide una tarea por vez y revisa cada diff; con un modelo pequeño, el valor está en el ciclo corto *diff → revisión → evidencia*, no en un prompt largo.
+
 > [!TIP]
 > Una buena especificación tiene tareas pequeñas que empiezan por un verbo y que se pueden verificar: «Validar el correo del formulario de registro» es mejor que «Usuarios». La IA implementa mucho mejor una tarea de un par de archivos que una épica entera.
 

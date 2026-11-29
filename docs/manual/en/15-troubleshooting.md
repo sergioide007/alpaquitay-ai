@@ -25,11 +25,12 @@ Raise `alpaquitay-ai.requestTimeout` (for example to `300000`) and, in **Setting
 
 ### The task never reaches *Done*
 
-That is the DoD gate doing its job. The chat says what blocks it:
+That is the DoD gate doing its job. The card shows what blocks it, and the **Resolve gate** button runs the next action for you, without going through the model: if the platform contract is not verified it runs `onboard`, then it runs the build and the tests (up to 5 and 10 minutes), records the evidence and moves the card to *Done* when they pass. If something fails, the chat names **the** next action:
 
-- *«N diff(s) sin aplicar»* (unapplied diffs) → reply `si aplicar` or `no`.
-- *«contrato platform sin verificar — corre `onboard` primero»* (platform contract not verified) → run `onboard` and confirm the test command if asked.
-- Build or tests failed → read the postmortem in the chat, fix it and try again.
+- *«N diff(s) sin aplicar»* (unapplied diffs) → open **Changes** and use *Revisar, aplicar y comprobar*, or reply `no`. Resolve gate never skips the review.
+- *«'mvn' no se reconoce…»* (command not found) → Maven is not on VS Code's PATH. Install it or pin the wrapper: `onboard {"build":"./mvnw -q package","test":"./mvnw test"}`.
+- *«tiempo agotado»* (timeout) → the command is slower than the limit; time it in the terminal or pin a faster one with `onboard {…}`.
+- Build or tests failed → read the error in the chat, fix it and press **Resolve gate** again.
 
 ### *«Build bloqueado por techo de deuda»* (Build blocked by the debt ceiling)
 

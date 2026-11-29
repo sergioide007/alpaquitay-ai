@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Manual contents">
-  <p class="side-title">User manual <span class="ver">v3.10.6</span></p>
+  <p class="side-title">User manual <span class="ver">v3.10.8</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Home</a></li>
 <li><a href="../installation/"><span class="n">01</span>Installation and first steps</a></li>
@@ -184,6 +184,25 @@ Court bookings with online payment and email reminders.
 </tr>
 </tbody>
 </table></div>
+<h3 id="how-the-harness-generates-and-versions-the-spec">How the harness generates and versions the spec</h3>
+<p>The AI proposes and the harness decides. When you click <strong>Create with AI</strong> / <strong>Regen</strong>, or confirm a spec request in the chat with <code>si</code>, Alpaquitay always follows the same steps and shows them in the activity panel:</p>
+<ol>
+<li><strong>Ground</strong> the request: it scans the workspace again (stack, source paths, manifests). An existing repository keeps its language and build; an empty folder may start a new project.</li>
+<li><strong>Draft</strong> with the active model.</li>
+<li><strong>Check</strong> the draft: at least one epic and three real tasks, with no copied template text.</li>
+<li><strong>Repair</strong>: if it fails, one retry that says exactly what was wrong.</li>
+<li><strong>Base draft</strong>: if the model still cannot return a valid spec, the harness writes a base spec from the workspace evidence and says so in the chat. <code>spec.md</code> is never left empty.</li>
+<li><strong>Version</strong>: the previous version is stored in <code>.alpaquitay/spec-history/</code>, tasks already completed (<code>- [x]</code>) are carried over, and the first line of <code>spec.md</code> is an <code>&lt;!-- alpaquitay-spec vN … --&gt;</code> comment that the board ignores.</li>
+</ol>
+<p>If the provider fails (invalid key, no network) the error is shown and <code>spec.md</code> is left untouched. To go back, copy the file you want from <code>.alpaquitay/spec-history/</code>.</p>
+<h4 id="small-models-1-5b-3b-what-the-harness-does-for-them">Small models (1.5B–3B): what the harness does for them</h4>
+<p>A small model neither follows a strict format well nor knows your repository, so the harness does everything that can be verified. The model only proposes; the evidence is produced by deterministic code:</p>
+<ul>
+<li><strong>Real paths.</strong> The prompt carries the package root the harness detects in your repository (for example <code>src/main/java/com/acme/shop</code>), not example names. If the model still copies <code>Feature.java</code> or pastes a task as an epic title, the draft is rejected.</li>
+<li><strong>One attempt.</strong> A local model does not fix itself on a second pass (another minute of inference): if the first draft is not valid, the harness immediately writes the base spec from the workspace evidence. Large models do get one retry.</li>
+<li><strong>Verification without a model.</strong> <code>onboard</code>, build, tests, DoD and <strong>Resolve gate</strong> do not use the model.</li>
+<li><strong>Small tasks.</strong> Ask for one task at a time and review every diff; with a small model the value is in the short <em>diff → review → evidence</em> loop, not in a long prompt.</li>
+</ul>
 <aside class="callout callout-tip"><p class="callout-title">Tip</p>
 <p>A good spec has small, verifiable tasks that start with a verb: &quot;Validate the email in the sign-up form&quot; beats &quot;Users&quot;. The AI implements a task of a couple of files far better than a whole epic.</p>
 </aside>
@@ -239,14 +258,14 @@ Shows the free slots for the next 7 days.
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/en/04-work.md">Suggest an improvement to this page</a>
-  <span>Manual for Alpaquitay AI 3.10.6 · MIT</span>
+  <span>Manual for Alpaquitay AI 3.10.8 · MIT</span>
 </div>
 <nav class="pager" aria-label="Chapters">
 <a class="prev" href="../harness/"><span>Previous</span>How the harness thinks</a>
 <a class="next" href="../chat-commands/"><span>Next</span>Chat commands</a>
 </nav>
 </article>
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#your-next-step-always-visible">Your next step, always visible</a></li><li class="l2"><a href="#1-the-spec-spec-md">1. The spec (spec.md)</a></li><li class="l3"><a href="#three-ways-to-create-it">Three ways to create it</a></li><li class="l2"><a href="#2-the-board">2. The board</a></li><li class="l2"><a href="#3-the-chat">3. The chat</a></li><li class="l2"><a href="#ideas-that-are-not-tasks-yet">Ideas that are not tasks yet</a></li><li class="l2"><a href="#linking-commits-to-tasks">Linking commits to tasks</a></li><li class="l2"><a href="#generate-from-spec-and-validate-against-spec">Generate from Spec and Validate Against Spec</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#your-next-step-always-visible">Your next step, always visible</a></li><li class="l2"><a href="#1-the-spec-spec-md">1. The spec (spec.md)</a></li><li class="l3"><a href="#three-ways-to-create-it">Three ways to create it</a></li><li class="l3"><a href="#how-the-harness-generates-and-versions-the-spec">How the harness generates and versions the spec</a></li><li class="l2"><a href="#2-the-board">2. The board</a></li><li class="l2"><a href="#3-the-chat">3. The chat</a></li><li class="l2"><a href="#ideas-that-are-not-tasks-yet">Ideas that are not tasks yet</a></li><li class="l2"><a href="#linking-commits-to-tasks">Linking commits to tasks</a></li><li class="l2"><a href="#generate-from-spec-and-validate-against-spec">Generate from Spec and Validate Against Spec</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>
