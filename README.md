@@ -8,14 +8,16 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.85.0-blue)](https://github.com/sergioide007/alpaquitay-ai/releases)
-[![Version](https://img.shields.io/badge/version-3.10.9-green)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.10.10-green)](./CHANGELOG.md)
 [![Tests](https://img.shields.io/badge/tests-737%20passing-brightgreen)](./package.json)
 [![Marketplace](https://img.shields.io/badge/VS%20Marketplace-published-green)](https://marketplace.visualstudio.com/items?itemName=alpaquitay-ai.alpaquitay-ai)
 [![Open VSX](https://img.shields.io/badge/Open%20VSX-published-green)](https://open-vsx.org/extension/alpaquitay-ai/alpaquitay-ai)
 [![Stars](https://img.shields.io/github/stars/sergioide007/alpaquitay-ai?style=social)](https://github.com/sergioide007/alpaquitay-ai/stargazers)
 [![Website](https://img.shields.io/badge/Website-specsolid.com-blueviolet)](https://www.specsolid.com/tools/alpaquitay-ai/)
 
-![Alpaquitay AI — Hub with Work, Docs, Evidence, Architecture, Agents and Settings tabs](https://raw.githubusercontent.com/sergioide007/alpaquitay-ai/main/media/demo-hub.gif)
+<p align="center">
+  <video src="https://github.com/user-attachments/assets/636aad43-6eec-4e5d-945e-bfd284766a9c" poster="https://raw.githubusercontent.com/sergioide007/alpaquitay-ai/main/manual/media/tour-en.jpg" width="720" controls muted loop playsinline aria-label="Alpaquitay AI — Hub with Work, Docs, Evidence, Architecture, Agents and Settings tabs"></video>
+</p>
 
 ---
 
@@ -164,7 +166,9 @@ The harness detects the SDLC phase from the request and only lets it advance whe
 
 ## Core SDD Workflow
 
-![Kanban task running in In Progress; the DoD gate keeps it there when the sample build fails](https://raw.githubusercontent.com/sergioide007/alpaquitay-ai/main/media/demo-sdd.gif)
+<p align="center">
+  <video src="https://github.com/user-attachments/assets/8ef963a8-b35b-4134-afe9-db2a3c87531a" poster="https://raw.githubusercontent.com/sergioide007/alpaquitay-ai/main/manual/media/work-task-en.jpg" width="720" controls muted loop playsinline aria-label="Kanban task running in In Progress; the DoD gate keeps it there when the sample build fails"></video>
+</p>
 
 ```
   spec.md ──► Kanban Board ──► AI implements task ──► spec.md [x] ──► git #SPEC-XXX
@@ -212,7 +216,9 @@ ovsx install alpaquitay-ai.alpaquitay-ai
 
 #### Step 2 — Configure a provider
 
-![First use of the Alpaquitay AI local Qwen 2.5 model, including download confirmation and generation](https://raw.githubusercontent.com/sergioide007/alpaquitay-ai/main/media/demo-providers.gif)
+<p align="center">
+  <video src="https://github.com/user-attachments/assets/51e8abf7-a0c3-461a-bf19-ea06ea163004" poster="https://raw.githubusercontent.com/sergioide007/alpaquitay-ai/main/manual/media/providers-en.jpg" width="720" controls muted loop playsinline aria-label="First use of the Alpaquitay AI local Qwen 2.5 model, including download confirmation and generation"></video>
+</p>
 
 **Local (free, fully private):**
 

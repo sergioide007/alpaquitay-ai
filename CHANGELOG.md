@@ -8,6 +8,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.10.10] — 2026-12-03
+
+### Added
+- **Video.** in the readme file
+
+---
+
 ## [3.10.9] — 2026-12-02
 
 ### Added
