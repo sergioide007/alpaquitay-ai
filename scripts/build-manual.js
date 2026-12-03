@@ -352,8 +352,10 @@ function build() {
   const files = new Map(); // relative output path → Buffer
   const put = (rel, data) => files.set(rel.replace(/\\/g, '/'), Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf8'));
 
-  for (const f of fs.readdirSync(ASSETS_SRC)) { put(`manual/assets/${f}`, fs.readFileSync(path.join(ASSETS_SRC, f))); }
-  for (const f of fs.readdirSync(DIAGRAMS_SRC).filter(f => f.endsWith('.svg'))) { put(`manual/diagrams/${f}`, fs.readFileSync(path.join(DIAGRAMS_SRC, f))); }
+  // readdirSync order is filesystem-dependent: sort so assetHash (and the whole
+  // output) is identical on Windows, Linux CI and macOS.
+  for (const f of fs.readdirSync(ASSETS_SRC).sort()) { put(`manual/assets/${f}`, fs.readFileSync(path.join(ASSETS_SRC, f))); }
+  for (const f of fs.readdirSync(DIAGRAMS_SRC).filter(f => f.endsWith('.svg')).sort()) { put(`manual/diagrams/${f}`, fs.readFileSync(path.join(DIAGRAMS_SRC, f))); }
   const assetHash = crypto.createHash('sha256').update(Buffer.concat([...files.entries()].filter(([k]) => k.startsWith('manual/assets/')).map(([, v]) => v))).digest('hex').slice(0, 10);
 
   const site = { keys: readTrustedKeys(), defaultId: readDefaultModelId(), models: ['qwen2.5-coder-1.5b-instruct', 'gemma-3-1b-it'], assetHash };
