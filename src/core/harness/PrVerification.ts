@@ -1,0 +1,133 @@
+import { exec } from 'child_process';
+import { promisify } from 'util';
+import { guardWrite } from './PolicyGuard';
+import { reviewDiff } from './AgentReview';
+
+const execAsync = promisify(exec);
+
+export interface PullRequestFile {
+  status: string;
+  path: string;
+}
+
+export interface PullRequestVerification {
+  base: string;
+  head: string;
+  files: PullRequestFile[];
+  additions: number;
+  deletions: number;
+  pass: boolean;
+  blockers: string[];
+  warnings: string[];
+  patchPreview: string;
+}
+
+const SAFE_REF = /^[A-Za-z0-9._/-]+$/;
+const DIFF_PATH = /diff --git a\/(.*?) b\/(.*)$/;
+
+function lines(output: string): string[] {
+  return output.split(/\r?\n/).filter(line => line.length > 0);
+}
+
+function safeRepositoryPath(path: string): boolean {
+  return !!path && !path.includes('\0') && !path.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(path) &&
+    !path.split('/').some(segment => segment === '..');
+}
+
+function cleanPath(path: string): string {
+  return path.replace(/^"|"$/g, '').replace(/\\(["\\])/g, '$1').replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8)));
+}
+
+export function parsePullRequestPaths(output: string): PullRequestFile[] {
+  const files: PullRequestFile[] = [];
+  const seen = new Set<string>();
+  for (const line of lines(output)) {
+    const match = line.match(/^(A|M|D|R\d*|C\d*)\t(.+)$/);
+    if (!match) { continue; }
+    const path = cleanPath((match[2] ?? '').split('\t')[0] ?? '');
+    if (!path || !safeRepositoryPath(path) || seen.has(path)) { continue; }
+    seen.add(path);
+    files.push({ status: match[1] as string, path });
+  }
+  return files;
+}
+
+export function parsePullRequestPatch(patch: string): Array<{ path: string; content: string }> {
+  const files: Array<{ path: string; content: string }> = [];
+  let current: { path: string; lines: string[] } | null = null;
+  for (const line of patch.split(/\r?\n/)) {
+    const header = line.match(DIFF_PATH);
+    if (header) {
+      if (current) { files.push({ path: current.path, content: current.lines.join('\n') }); }
+      current = { path: cleanPath(header[2] ?? ''), lines: [] };
+      continue;
+    }
+    if (!current || line.startsWith('+++ ') || line.startsWith('--- ')) { continue; }
+    if (line.startsWith('+') && !line.startsWith('+++')) { current.lines.push(line.slice(1)); }
+  }
+  if (current) { files.push({ path: current.path, content: current.lines.join('\n') }); }
+  return files;
+}
+
+export function assessPullRequest(base: string, head: string, nameStatus: string, patch: string, stat: string): PullRequestVerification {
+  const files = parsePullRequestPaths(nameStatus);
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  if (!files.length) { blockers.push('El diff no contiene archivos comparables.'); }
+  for (const file of files) {
+    const guard = guardWrite(file.path);
+    if (guard.verdict === 'deny') { blockers.push(guard.reason); }
+    else if (guard.verdict === 'confirm') { warnings.push(`${file.path}: ${guard.reason}`); }
+  }
+  for (const file of parsePullRequestPatch(patch)) {
+    const review = reviewDiff(file.path, '', file.content, []);
+    for (const finding of review.findings) {
+      const detail = `${file.path}: ${finding.detail}`;
+      if (finding.level === 'block') { blockers.push(detail); }
+      else if (finding.level === 'warn') { warnings.push(detail); }
+    }
+  }
+  const additions = Number((stat.match(/(\d+) insertion/) ?? [])[1] ?? 0);
+  const deletions = Number((stat.match(/(\d+) deletion/) ?? [])[1] ?? 0);
+  return {
+    base,
+    head,
+    files,
+    additions,
+    deletions,
+    pass: blockers.length === 0,
+    blockers,
+    warnings,
+    patchPreview: patch.slice(0, 6000),
+  };
+}
+
+export async function verifyPullRequestDiff(
+  workspaceRoot: string,
+  base: string,
+  head: string,
+  execImpl: (command: string) => Promise<{ stdout: string; stderr: string }> = async command => {
+    const { stdout, stderr } = await execAsync(command, { cwd: workspaceRoot, timeout: 30_000, maxBuffer: 4 * 1024 * 1024 });
+    return { stdout, stderr };
+  }
+): Promise<PullRequestVerification> {
+  if (!SAFE_REF.test(base) || !SAFE_REF.test(head)) { throw new Error('Ref de PR inválida. Usa solo letras, números, punto, guion, barra o guion bajo.'); }
+  const [nameStatus, patch, stat] = await Promise.all([
+    execImpl(`git diff --name-status ${base}...${head} --`),
+    execImpl(`git diff --unified=80 ${base}...${head} --`),
+    execImpl(`git diff --shortstat ${base}...${head} --`),
+  ]);
+  return assessPullRequest(base, head, nameStatus.stdout, patch.stdout, stat.stdout);
+}
+
+export function pullRequestVerificationMarkdown(result: PullRequestVerification): string {
+  const linesOut = [
+    `> **Verificación de PR: \`${result.base}...${result.head}\`**`,
+    `> Resultado: **${result.pass ? 'aprobado para revisión' : 'bloqueado'}** · ${result.files.length} archivo(s) · +${result.additions}/-${result.deletions}`,
+  ];
+  for (const blocker of result.blockers.slice(0, 12)) { linesOut.push(`> - Bloqueo: ${blocker}`); }
+  for (const warning of result.warnings.slice(0, 12)) { linesOut.push(`> - Aviso: ${warning}`); }
+  if (result.pass) { linesOut.push('> - Comparación local completada; no se aplicó ningún cambio ni se ejecutaron builds/tests sobre el PR.'); }
+  linesOut.push('', '```diff', result.patchPreview || '(sin cambios)', '```');
+  return linesOut.join('\n');
+}

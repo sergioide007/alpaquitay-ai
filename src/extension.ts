@@ -24,6 +24,7 @@ import { GitIntegration } from './core/GitIntegration';
 import { LocalEngineHost } from './local/LocalEngineHost';
 import { registerLocalEngineCommands, GENERATE_SPEC_LOCAL } from './local/GenerateSpecLocal';
 import { pickWorkspaceRoot, workspaceRootHelp, isUsableRoot, friendlyFsError } from './core/WorkspaceRoot';
+import { verifyPullRequestDiff, pullRequestVerificationMarkdown } from './core/harness/PrVerification';
 
 let mcpManager: MCPManager;
 
@@ -70,6 +71,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const specManager = new SpecManager(workspaceRoot, config);
   const git = new GitIntegration(workspaceRoot);
+  let pullRequestOutput: vscode.OutputChannel | undefined;
 
   const openHub = () => {
     MainPanel.show(context, aiManager, skillRegistry, specManager, git, mcpManager, secrets, workspaceRoot);
@@ -86,6 +88,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         { label: '$(file-add)           New Specification',          description: 'Create a new spec file', cmd: 'alpaquitay-ai.newSpecification' },
         { label: '$(sparkle)            Generate from Spec',         description: 'AI generates code from a spec file', cmd: 'alpaquitay-ai.generateFromSpec' },
         { label: '$(pass-filled)        Validate Against Spec',      description: 'Check code compliance with spec', cmd: 'alpaquitay-ai.validateAgainstSpec' },
+        { label: '$(git-compare)        Verify Pull Request',        description: 'Compare and review PR diff', cmd: 'alpaquitay-ai.verifyPullRequest' },
         { label: '$(chip)               Generate Spec (local model)', description: 'WebGPU/Wasm on this machine, $0 backend', cmd: GENERATE_SPEC_LOCAL },
         { label: '$(settings-gear)      Configure AI Provider',      description: 'Set API keys or local models', cmd: 'alpaquitay-ai.configureProvider' },
         { label: '$(extensions)         GitHub Copilot Chat',        description: 'Open Copilot agent panel', cmd: 'workbench.action.chat.open' },
@@ -135,6 +138,50 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.window.showInformationMessage('Alpaquitay AI: API key guardada en OS keychain.');
       }
       MainPanel.current?.refreshProviders();
+    }),
+
+    vscode.commands.registerCommand('alpaquitay-ai.verifyPullRequest', async () => {
+      if (!isUsableRoot(workspaceRoot)) {
+        vscode.window.showErrorMessage('Alpaquitay AI: abre una carpeta de trabajo para verificar un PR.');
+        return;
+      }
+      const head = await vscode.window.showInputBox({
+        prompt: 'Rama o ref del PR (ej. origin/feature/widget o feature/widget)',
+        value: '',
+        ignoreFocusOut: true,
+      });
+      if (!head?.trim()) { return; }
+      const base = await vscode.window.showInputBox({
+        prompt: 'Rama base del PR (por defecto origin/main)',
+        value: 'origin/main',
+        ignoreFocusOut: true,
+      });
+      if (!base?.trim()) { return; }
+      if (!MainPanel.current) { openHub(); }
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Alpaquitay AI: Verificando PR…', cancellable: false },
+        async () => {
+          try {
+            const result = await verifyPullRequestDiff(workspaceRoot, base.trim(), head.trim());
+            const report = pullRequestVerificationMarkdown(result);
+            if (!pullRequestOutput) {
+              pullRequestOutput = vscode.window.createOutputChannel('Alpaquitay PR Review');
+              context.subscriptions.push(pullRequestOutput);
+            }
+            pullRequestOutput.show(true);
+            pullRequestOutput.clear();
+            pullRequestOutput.appendLine(report);
+            MainPanel.current?.postMessage({ type: 'chat-chunk', content: `_PR verificado. Reporte completo en **Alpaquitay PR Review**: \`${base.trim()}...${head.trim()}\`._` });
+            MainPanel.current?.postMessage({ type: 'chat-done', model: 'local' });
+            vscode.window.showInformationMessage(result.pass
+              ? 'Alpaquitay AI: PR verificado; revisa el reporte en el editor.'
+              : 'Alpaquitay AI: el PR tiene bloqueos; revisa el reporte en el editor.');
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            vscode.window.showErrorMessage(`Alpaquitay AI: no pude verificar el PR — ${detail}`);
+          }
+        }
+      );
     })
   );
 

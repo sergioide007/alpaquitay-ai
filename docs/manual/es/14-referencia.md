@@ -17,6 +17,7 @@ Todos están en la paleta de comandos (<kbd>F1</kbd>) con el prefijo **Alpaquita
 | New Specification | — | Crea una especificación desde una plantilla en `specs/`. |
 | Generate from Specification | — | Genera código desde un archivo de especificación (escribe directamente). |
 | Validate Against Specification | — | Comprueba el código frente a una especificación. |
+| Verify Pull Request | — | Compara una rama de PR con su base, revisa rutas protegidas y secretos, y muestra un diff acotado. |
 | Generate Specification (Local Model) | — | Escribe una especificación con el modelo local, en tu GPU. |
 | Clear Local Model Cache | — | Borra los archivos del modelo guardados en caché. |
 | Configure AI Provider | — | Guarda una clave de API o configura un servidor local. |
@@ -25,7 +26,7 @@ En macOS, usa <kbd>Cmd</kbd> en lugar de <kbd>Ctrl</kbd>.
 
 ## Comandos del chat
 
-`onboard` · `dora` · `deuda` · `economía` · `postmortem <texto>` · `diff <ruta>` · `si aplicar` · `no` · `promover` · `si`. Detalle en [Comandos del chat](../comandos-chat/).
+`onboard` · `dora` · `deuda` · `economía` · `postmortem <texto>` · `diff <ruta>` · `verificar PR <rama> [base]` · `si aplicar` · `no` · `promover` · `si`. Detalle en [Comandos del chat](../comandos-chat/).
 
 ## Ajustes
 

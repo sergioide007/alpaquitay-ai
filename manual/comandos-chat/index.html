@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Índice del manual">
-  <p class="side-title">Manual de uso <span class="ver">v3.10.8</span></p>
+  <p class="side-title">Manual de uso <span class="ver">v3.10.9</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Inicio</a></li>
 <li><a href="../instalacion/"><span class="n">01</span>Instalación y primeros pasos</a></li>
@@ -104,6 +104,11 @@
 <tr>
 <td><code>diff &lt;ruta&gt;</code></td>
 <td>Muestra completo el diff pendiente de un archivo.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>verificar PR &lt;rama&gt; [base]</code></td>
+<td>Compara la rama del PR con su base, revisa rutas protegidas y secretos en el contenido añadido y muestra un diff acotado.</td>
 <td>No</td>
 </tr>
 <tr>
@@ -195,6 +200,11 @@
 <li><code>si aplicar</code> escribe <strong>todos</strong> los pendientes. Antes comprueba el techo de deuda y que la carpeta sea escribible, guarda un <em>checkpoint</em> en Git y pasa cada archivo por la política y la revisión automática. Un archivo bloqueado no se escribe; los demás sí.</li>
 <li><code>no</code> los descarta todos.</li>
 </ul>
+<h2 id="verificar-pr">verificar PR</h2>
+<p>Compara una rama de PR con su base <strong>en local</strong>, sin aplicar nada ni cambiar de rama:</p>
+<div class="code" data-lang="Texto"><pre><code class="language-text">verificar PR origin/feature/widget contra main
+</code></pre></div>
+<p>El reporte muestra los archivos tocados, las líneas añadidas y eliminadas, un diff acotado y los bloqueos encontrados (rutas protegidas, secretos, rutas fuera del repositorio). Es una revisión rápida previa: no ejecuta build ni tests del PR. El mismo flujo está disponible como comando <strong>Alpaquitay AI: Verify Pull Request</strong> en la paleta y en el menú rápido.</p>
 <h2 id="promover">promover</h2>
 <p>Toma la última idea guardada en la bandeja (<code>.alpaquitay/ideas.json</code>) y la añade a <code>spec.md</code> como épica con tareas. Como escribe <code>spec.md</code>, primero comprueba la carpeta y guarda un <em>checkpoint</em>.</p>
 <h2 id="si">si</h2>
@@ -202,14 +212,14 @@
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/es/05-comandos-chat.md">Proponer una mejora a esta página</a>
-  <span>Manual para Alpaquitay AI 3.10.8 · MIT</span>
+  <span>Manual para Alpaquitay AI 3.10.9 · MIT</span>
 </div>
 <nav class="pager" aria-label="Capítulos">
 <a class="prev" href="../work/"><span>Anterior</span>Work · spec, tablero y chat</a>
 <a class="next" href="../docs/"><span>Siguiente</span>Docs · documentos con un agente</a>
 </nav>
 </article>
-<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#resumen">Resumen</a></li><li class="l2"><a href="#onboard">onboard</a></li><li class="l2"><a href="#dora">dora</a></li><li class="l2"><a href="#deuda">deuda</a></li><li class="l2"><a href="#economia">economía</a></li><li class="l2"><a href="#postmortem">postmortem</a></li><li class="l2"><a href="#diff-si-aplicar-y-no">diff, si aplicar y no</a></li><li class="l2"><a href="#promover">promover</a></li><li class="l2"><a href="#si">si</a></li></ul></nav>
+<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#resumen">Resumen</a></li><li class="l2"><a href="#onboard">onboard</a></li><li class="l2"><a href="#dora">dora</a></li><li class="l2"><a href="#deuda">deuda</a></li><li class="l2"><a href="#economia">economía</a></li><li class="l2"><a href="#postmortem">postmortem</a></li><li class="l2"><a href="#diff-si-aplicar-y-no">diff, si aplicar y no</a></li><li class="l2"><a href="#verificar-pr">verificar PR</a></li><li class="l2"><a href="#promover">promover</a></li><li class="l2"><a href="#si">si</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>

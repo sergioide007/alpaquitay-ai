@@ -39,6 +39,7 @@ import { CheckpointManager } from '../core/harness/CheckpointManager';
 import { emptyEcon, recordLlm, recordLocal, econChip, ECON_FILE, EconState } from '../core/platform/Economy';
 import { isUsableRoot, friendlyFsError, workspaceRootHelp, assertWritableRoot } from '../core/WorkspaceRoot';
 import { resolveSourceDirPlaceholder, toWorkspaceRelative } from '../core/WorkspacePath';
+import { verifyPullRequestDiff, pullRequestVerificationMarkdown } from '../core/harness/PrVerification';
 import { specPathHints, sourceRule } from '../core/context/PathHints';
 import {
   workspaceKind, sanitizeSpec, validateSpec, buildFallbackSpec, carryOverProgress, stampSpec, specVersionOf,
@@ -590,6 +591,22 @@ export class MainPanel {
   // Fowler: small safe steps. Codigo Sintetico Cap.05: el arnes decide y deja traza.
 
   private async _handleChat(text: string, _modelId: string): Promise<void> {
+    const prMatch = text.match(/^\s*(?:verificar|comprobar|compare|verifica)\s+(?:el\s+)?(?:pr|pull request|branch)\s+([^\s]+)(?:\s+(?:de|contra|vs\.?|contra)\s+([^\s]+))?\s*$/i);
+    if (prMatch) {
+      const provider = this.aiManager.getActive();
+      const head = prMatch[1]?.replace(/[`'"]/g, '') || 'HEAD';
+      const base = prMatch[2]?.replace(/[`'"]/g, '') || 'origin/main';
+      this._post({ type: 'chat-chunk', content: `_Comparando \`${base}...${head}\` y revisando el diff…_` });
+      try {
+        const result = await verifyPullRequestDiff(this.workspaceRoot, base, head);
+        this._post({ type: 'chat-chunk', content: pullRequestVerificationMarkdown(result) });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        this._post({ type: 'chat-chunk', content: `No pude verificar el PR: ${detail}` });
+      }
+      this._post({ type: 'chat-done', model: provider?.modelName ?? 'local' });
+      return;
+    }
     const provider = this.aiManager.getActive();
     if (!provider) {
       this._post({ type: 'chat-error', error: 'No hay proveedor AI disponible. Configura uno en Settings o inicia Ollama/LM Studio.' });
@@ -3108,6 +3125,10 @@ export class MainPanel {
     } catch (err) {
       this._post({ type: 'chat-error', error: err instanceof Error ? err.message : String(err) });
     }
+  }
+
+  postMessage(message: { type: string; [key: string]: unknown }): void {
+    this._post(message);
   }
 
   private _post(msg: object): void {

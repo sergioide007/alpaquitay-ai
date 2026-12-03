@@ -17,6 +17,7 @@ All of them are in the Command Palette (<kbd>F1</kbd>) under the **Alpaquitay AI
 | New Specification | — | Creates a spec from a template in `specs/`. |
 | Generate from Specification | — | Generates code from a spec file (writes directly). |
 | Validate Against Specification | — | Checks the code against a spec. |
+| Verify Pull Request | — | Compares a PR branch against its base, checks protected paths and secrets and shows a bounded diff. |
 | Generate Specification (Local Model) | — | Writes a spec with the local model, on your GPU. |
 | Clear Local Model Cache | — | Deletes the cached model files. |
 | Configure AI Provider | — | Stores an API key or configures a local server. |
@@ -25,7 +26,7 @@ On macOS, use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>.
 
 ## Chat commands
 
-`onboard` · `dora` · `deuda` · `economía` · `postmortem <text>` · `diff <path>` · `si aplicar` · `no` · `promover` · `si`. Details in [Chat commands](../chat-commands/).
+`onboard` · `dora` · `deuda` · `economía` · `postmortem <text>` · `diff <path>` · `verificar PR <branch> [base]` · `si aplicar` · `no` · `promover` · `si`. Details in [Chat commands](../chat-commands/).
 
 ## Settings
 

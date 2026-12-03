@@ -1,0 +1,15 @@
+# Keep line endings identical on Windows, macOS and the Linux CI runner.
+# Generated output (manual/, hashes, signatures) is compared byte-for-byte in CI.
+* text=auto eol=lf
+
+# Binary assets: never touch.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.webp binary
+*.vsix binary
+*.zip  binary
+*.woff binary
+*.woff2 binary

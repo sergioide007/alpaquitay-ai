@@ -26,6 +26,7 @@ caption: Los comandos locales del arnés en un proyecto real: análisis inicial,
 | `economía` (o `economia`) | Operaciones locales frente a llamadas a modelos en la sesión. | No |
 | `postmortem <texto>` | Clasifica un fallo que pegas (build, test, lint, escritura…). | No |
 | `diff <ruta>` | Muestra completo el diff pendiente de un archivo. | No |
+| `verificar PR <rama> [base]` | Compara la rama del PR con su base, revisa rutas protegidas y secretos en el contenido añadido y muestra un diff acotado. | No |
 | `si aplicar` | Escribe todos los diffs pendientes con política, revisión y *checkpoint*. | No |
 | `no` | Descarta todos los diffs pendientes. | No |
 | `promover` | Convierte la última idea de la bandeja en una épica de `spec.md`. | Sí |
@@ -91,6 +92,16 @@ Después de que el agente genere cambios, el chat lista los **diffs pendientes**
 - `diff src/reservas/calendario.ts` muestra el diff completo de ese archivo.
 - `si aplicar` escribe **todos** los pendientes. Antes comprueba el techo de deuda y que la carpeta sea escribible, guarda un *checkpoint* en Git y pasa cada archivo por la política y la revisión automática. Un archivo bloqueado no se escribe; los demás sí.
 - `no` los descarta todos.
+
+## verificar PR
+
+Compara una rama de PR con su base **en local**, sin aplicar nada ni cambiar de rama:
+
+```text
+verificar PR origin/feature/widget contra main
+```
+
+El reporte muestra los archivos tocados, las líneas añadidas y eliminadas, un diff acotado y los bloqueos encontrados (rutas protegidas, secretos, rutas fuera del repositorio). Es una revisión rápida previa: no ejecuta build ni tests del PR. El mismo flujo está disponible como comando **Alpaquitay AI: Verify Pull Request** en la paleta y en el menú rápido.
 
 ## promover
 

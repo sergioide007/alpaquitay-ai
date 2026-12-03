@@ -2,7 +2,7 @@
   "name": "alpaquitay-ai",
   "displayName": "Alpaquitay AI",
   "description": "AI software development harness for VS Code: plan from specs, orchestrate coding agents, review diffs, enforce SDLC quality gates, and build privately with local AI.",
-  "version": "3.10.8",
+  "version": "3.10.9",
   "publisher": "alpaquitay-ai",
   "icon": "resources/icon.png",
   "galleryBanner": {
@@ -105,6 +105,12 @@
         "title": "Validate Against Specification",
         "category": "Alpaquitay AI",
         "icon": "$(pass-filled)"
+      },
+      {
+        "command": "alpaquitay-ai.verifyPullRequest",
+        "title": "Verify Pull Request",
+        "category": "Alpaquitay AI",
+        "icon": "$(git-compare)"
       },
       {
         "command": "alpaquitay-ai.generateSpecLocal",
@@ -353,6 +359,9 @@
         },
         {
           "command": "alpaquitay-ai.validateAgainstSpec"
+        },
+        {
+          "command": "alpaquitay-ai.verifyPullRequest"
         },
         {
           "command": "alpaquitay-ai.generateSpecLocal"
