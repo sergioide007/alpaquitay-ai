@@ -356,7 +356,11 @@ function build() {
   // output) is identical on Windows, Linux CI and macOS.
   for (const f of fs.readdirSync(ASSETS_SRC).sort()) { put(`manual/assets/${f}`, fs.readFileSync(path.join(ASSETS_SRC, f))); }
   for (const f of fs.readdirSync(DIAGRAMS_SRC).filter(f => f.endsWith('.svg')).sort()) { put(`manual/diagrams/${f}`, fs.readFileSync(path.join(DIAGRAMS_SRC, f))); }
-  const assetHash = crypto.createHash('sha256').update(Buffer.concat([...files.entries()].filter(([k]) => k.startsWith('manual/assets/')).map(([, v]) => v))).digest('hex').slice(0, 10);
+  // Hash line-ending-normalised bytes: a Windows checkout (CRLF) and the Linux CI
+  // runner (LF) must yield the same ?v= cache-buster, otherwise `manual:check`
+  // reports the committed manual as out of date on CI only.
+  const eolNormalised = (rel, buf) => (/\.(css|js|json|svg|html|txt|md)$/i.test(rel) ? Buffer.from(buf.toString('utf8').replace(/\r\n/g, '\n'), 'utf8') : buf);
+  const assetHash = crypto.createHash('sha256').update(Buffer.concat([...files.entries()].filter(([k]) => k.startsWith('manual/assets/')).map(([k, v]) => eolNormalised(k, v)))).digest('hex').slice(0, 10);
 
   const site = { keys: readTrustedKeys(), defaultId: readDefaultModelId(), models: ['qwen2.5-coder-1.5b-instruct', 'gemma-3-1b-it'], assetHash };
   if (!site.models.includes(site.defaultId)) { site.models.unshift(site.defaultId); }
