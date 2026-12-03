@@ -26,6 +26,7 @@ caption: The harness's local commands on a real project: first analysis, DORA si
 | `economía` or `economia` (economy) | Local operations versus model calls in the session. | No |
 | `postmortem <text>` | Classifies a failure you paste (build, test, lint, write…). | No |
 | `diff <path>` | Shows a file's pending diff in full. | No |
+| `verificar PR <branch> [base]` | Compares the PR branch against its base, checks protected paths and secrets in added content and shows a bounded diff. | No |
 | `si aplicar` (yes, apply) | Writes every pending diff with policy, review and a checkpoint. | No |
 | `no` | Discards every pending diff. | No |
 | `promover` (promote) | Turns the latest idea in the inbox into an epic of `spec.md`. | Yes |
@@ -91,6 +92,16 @@ After the agent generates changes, the chat lists the **pending diffs**. Nothing
 - `diff src/bookings/calendar.ts` shows that file's full diff.
 - `si aplicar` writes **all** pending files. First it checks the debt ceiling and that the folder is writable, saves a Git checkpoint and passes each file through the policy and the automatic review. A blocked file is not written; the rest are.
 - `no` discards them all.
+
+## verificar PR
+
+Compares a PR branch against its base **locally**, without applying anything or switching branches:
+
+```text
+verificar PR origin/feature/widget contra main
+```
+
+The report shows the touched files, added and removed lines, a bounded diff and the blockers found (protected paths, secrets, paths outside the repository). It is a fast preliminary review: it does not run the PR's build or tests. The same flow is available as the **Alpaquitay AI: Verify Pull Request** command in the palette and the quick menu.
 
 ## promover
 

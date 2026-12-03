@@ -8,6 +8,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.10.9] — 2026-12-02
+
+### Added
+- **Pull request verification.** New *Alpaquitay AI: Verify Pull Request* command (also in the quick menu and the chat via `verificar PR <rama> [base]`) compares `base...head` locally, lists changed files and stats, inspects the added content for protected paths and secrets, and writes a bounded diff report to the *Alpaquitay PR Review* output channel. Nothing is applied or checked out.
+
+---
+
 ## [3.10.8] — 2026-11-28
 
 ### Fixed

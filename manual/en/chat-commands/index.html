@@ -17,7 +17,7 @@
 <meta name="theme-color" content="#07100d">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
-<link rel="stylesheet" href="../../assets/manual.css?v=ae81f6f39c">
+<link rel="stylesheet" href="../../assets/manual.css?v=89f3d3cbc9">
 <script>try{var t=localStorage.getItem('alpaquitay-manual-theme');if(t){document.documentElement.setAttribute('data-theme',t);}else if(matchMedia('(prefers-color-scheme: light)').matches){document.documentElement.setAttribute('data-theme','light');}}catch(e){}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Chat commands","description":"Reference for the commands the Alpaquitay AI harness chat understands: onboard, dora, deuda, economía, postmortem, diff, si aplicar, no, promover and si.","inLanguage":"en","url":"https://alpaquitay-ai.specsolid.com/manual/en/chat-commands/","isPartOf":{"@type":"WebSite","name":"Alpaquitay AI","url":"https://alpaquitay-ai.specsolid.com/"},"about":{"@type":"SoftwareApplication","name":"Alpaquitay AI","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Visual Studio Code)"},"author":{"@type":"Person","name":"Sergio Perez Ruiz","url":"https://www.specsolid.com/"}}</script>
 </head>
@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Manual contents">
-  <p class="side-title">User manual <span class="ver">v3.10.8</span></p>
+  <p class="side-title">User manual <span class="ver">v3.10.9</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Home</a></li>
 <li><a href="../installation/"><span class="n">01</span>Installation and first steps</a></li>
@@ -104,6 +104,11 @@
 <tr>
 <td><code>diff &lt;path&gt;</code></td>
 <td>Shows a file's pending diff in full.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>verificar PR &lt;branch&gt; [base]</code></td>
+<td>Compares the PR branch against its base, checks protected paths and secrets in added content and shows a bounded diff.</td>
 <td>No</td>
 </tr>
 <tr>
@@ -195,6 +200,11 @@
 <li><code>si aplicar</code> writes <strong>all</strong> pending files. First it checks the debt ceiling and that the folder is writable, saves a Git checkpoint and passes each file through the policy and the automatic review. A blocked file is not written; the rest are.</li>
 <li><code>no</code> discards them all.</li>
 </ul>
+<h2 id="verificar-pr">verificar PR</h2>
+<p>Compares a PR branch against its base <strong>locally</strong>, without applying anything or switching branches:</p>
+<div class="code" data-lang="Text"><pre><code class="language-text">verificar PR origin/feature/widget contra main
+</code></pre></div>
+<p>The report shows the touched files, added and removed lines, a bounded diff and the blockers found (protected paths, secrets, paths outside the repository). It is a fast preliminary review: it does not run the PR's build or tests. The same flow is available as the <strong>Alpaquitay AI: Verify Pull Request</strong> command in the palette and the quick menu.</p>
 <h2 id="promover">promover</h2>
 <p>Takes the latest idea in the inbox (<code>.alpaquitay/ideas.json</code>) and adds it to <code>spec.md</code> as an epic with tasks. Since it writes <code>spec.md</code>, it first checks the folder and saves a checkpoint.</p>
 <h2 id="si">si</h2>
@@ -202,14 +212,14 @@
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/en/05-chat-commands.md">Suggest an improvement to this page</a>
-  <span>Manual for Alpaquitay AI 3.10.8 · MIT</span>
+  <span>Manual for Alpaquitay AI 3.10.9 · MIT</span>
 </div>
 <nav class="pager" aria-label="Chapters">
 <a class="prev" href="../work/"><span>Previous</span>Work · spec, board and chat</a>
 <a class="next" href="../docs/"><span>Next</span>Docs · documents with an agent</a>
 </nav>
 </article>
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#onboard">onboard</a></li><li class="l2"><a href="#dora">dora</a></li><li class="l2"><a href="#deuda">deuda</a></li><li class="l2"><a href="#economia">economía</a></li><li class="l2"><a href="#postmortem">postmortem</a></li><li class="l2"><a href="#diff-si-aplicar-and-no">diff, si aplicar and no</a></li><li class="l2"><a href="#promover">promover</a></li><li class="l2"><a href="#si">si</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#onboard">onboard</a></li><li class="l2"><a href="#dora">dora</a></li><li class="l2"><a href="#deuda">deuda</a></li><li class="l2"><a href="#economia">economía</a></li><li class="l2"><a href="#postmortem">postmortem</a></li><li class="l2"><a href="#diff-si-aplicar-and-no">diff, si aplicar and no</a></li><li class="l2"><a href="#verificar-pr">verificar PR</a></li><li class="l2"><a href="#promover">promover</a></li><li class="l2"><a href="#si">si</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>
@@ -220,6 +230,6 @@
   </div>
 </div>
 <div class="lightbox" id="lightbox" hidden><img alt=""><button class="icon-btn" aria-label="Close">✕</button></div>
-<script src="../../assets/manual.js?v=ae81f6f39c" data-root="../" defer></script>
+<script src="../../assets/manual.js?v=89f3d3cbc9" data-root="../" defer></script>
 </body>
 </html>
