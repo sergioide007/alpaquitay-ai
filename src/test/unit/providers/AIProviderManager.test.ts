@@ -156,13 +156,15 @@ describe('AIProviderManager', () => {
       expect(JSON.stringify(mgr.getLastPrivacyDisclosure())).not.toContain('owner@example.com');
     });
 
-    it('Leaves a registered local provider undecorated', async () => {
+    it('Leaves a registered local provider free of the privacy boundary (metrics wrapper only)', async () => {
       const mgr = new AIProviderManager(makeSecrets());
       const provider = makeProvider('ollama', true);
       mgr.registerProvider(provider);
       await mgr.switchProvider('ollama');
 
-      expect(mgr.getActive()).toBe(provider);
+      // Metrics decoration is allowed; the privacy boundary must not wrap local providers.
+      expect(mgr.getActive()).not.toBeInstanceOf(PrivacyBoundaryProvider);
+      expect(mgr.getActive()).toMatchObject({ type: provider.type, name: provider.name });
       await mgr.getActive()!.complete('Email owner@example.com');
       expect(provider.complete).toHaveBeenCalledWith('Email owner@example.com');
       expect(mgr.getLastPrivacyDisclosure()).toBeNull();

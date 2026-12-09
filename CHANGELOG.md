@@ -8,6 +8,30 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.10.12] — 2026-12-09
+
+### Added
+- **Provider layer refactor.** `ModelCatalog` now centralizes per-model capabilities (`reasoning`, `sampling`, `vision`, `deprecated`), context/output limits and privacy metadata (e.g. Claude Fable 5.2's 30-day retention, shown as a note in Settings). `resolveCapabilities()` merges catalog declarations with per-family heuristics so custom model ids still behave. Every cloud provider exports a pure request-body builder, and `generationContract.test.ts` asserts exactly which fields are sent or omitted per provider.
+- **Provider metrics.** Every call through `AIProviderManager` is timed and its token usage recorded (prompt/completion/cached tokens, latency, errors) in a value-free in-memory buffer — `getProviderMetrics()` exposes recent calls and a summary. No prompts or responses are stored.
+- **Google Gemini provider.** New `gemini` provider on the native AI Studio `generateContent` API with `x-goog-api-key` auth. Gemini 4 payload rules are enforced: no `temperature`/`topP`/`topK`/explicit `cachedContents`, and `maxOutputTokens` ≥ 32,768 (65,536 default) because thinking tokens count inside it. Selector: `gemini-4-carbon` (default), `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-argon` (flagged deprecated — Google redirects it to Carbon on 2026-12-15).
+- **Moonshot Kimi provider.** New `kimi` provider, OpenAI-compatible (`https://api.moonshot.ai/v1`, configurable). Selector: `kimi-k3.1-pro` (default), `kimi-k3.1-pro-highspeed`, `kimi-k3`.
+- **Z.ai / Zhipu GLM provider.** New `zhipu` provider, OpenAI-compatible (`https://api.z.ai/api/paas/v4`; Coding Plan via `alpaquitay-ai.zhipu.baseUrl`). Selector: `glm-5.4` (default), `glm-5.3-flash`, `glm-5v-turbo` (vision).
+- **OpenAI-compatible providers share one client.** `QwenProvider`, `KimiProvider` and `ZhipuProvider` now extend `OpenAICompatibleProvider` (payload shape, errors, usage mapping in one place).
+- **Frontier model updates.** OpenAI: `gpt-6.2-sol` (new default), `gpt-6.2-astra`, `gpt-6-luna` alongside the existing GPT-6 family, plus optional `reasoning_effort` (`low`/`medium`/`high`/`xhigh`/`max`) via `alpaquitay-ai.openai.reasoningEffort` and a Settings dropdown. Anthropic: `claude-sonnet-5-5` is now the recommended default (was Opus 5.5); `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5` catalogued with capabilities and the retention note.
+
+---
+
+## [3.10.11] — 2026-12-09
+
+### Added
+- **Alibaba Qwen provider.** New `qwen` provider talks to Alibaba Cloud Model Studio's OpenAI-compatible endpoint (`dashscope-intl.aliyuncs.com` by default; Beijing via `alpaquitay-ai.qwen.baseUrl`). API key lives in the OS keychain like the other cloud providers, and requests pass through the same privacy boundary. Selector ships `qwen3.8-flash` (default), `qwen3.7-plus` and `qwen4-max`; `alpaquitay-ai.qwen.model` accepts any model id the account can use. New Settings tab, Configure AI Provider entry and Hub model picker entries included.
+- Docs now cover the new Qwen releases: `ollama pull qwen4:35b-a3b` (first open Qwen4, ~3B active, 1M context — needs ~48 GB RAM/VRAM) and `ollama pull qwen3.5:2b`/`0.8b` as small local options.
+
+### Notes
+- The on-device engine default stays `qwen2.5-coder-1.5b-instruct`: Qwen4-35B-A3B is far above the ≈1.3 GB onnxruntime-web limit, and the Qwen3.5 ONNX exports use a multimodal onnxruntime-genai layout this engine does not consume (see `docs/LOCAL-ENGINE.md` §6).
+
+---
+
 ## [3.10.10] — 2026-12-03
 
 ### Added

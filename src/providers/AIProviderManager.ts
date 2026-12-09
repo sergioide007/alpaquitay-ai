@@ -4,6 +4,11 @@ import { AlpaquitayConfig } from '../core/config';
 import { SecretManager } from '../core/SecretManager';
 import { AnthropicProvider } from './AnthropicProvider';
 import { OpenAIProvider } from './OpenAIProvider';
+import { QwenProvider } from './QwenProvider';
+import { GeminiProvider } from './GeminiProvider';
+import { KimiProvider } from './KimiProvider';
+import { ZhipuProvider } from './ZhipuProvider';
+import { withProviderMetrics, summarizeProviderMetrics, getProviderMetrics, ProviderMetricsSummary, ProviderCallMetric } from './ProviderMetrics';
 import { OllamaProvider } from './OllamaProvider';
 import { LMStudioProvider } from './LMStudioProvider';
 import { LocalGemmaProvider } from '../local/LocalGemmaProvider';
@@ -94,6 +99,34 @@ export class AIProviderManager {
       ));
     }
 
+    const qwenKey = await this.secrets.getApiKey('qwen');
+    if (qwenKey) {
+      this.registerProvider(new QwenProvider(
+        qwenKey, cfg.qwenModel, cfg.qwenBaseUrl, cfg.requestTimeout
+      ));
+    }
+
+    const geminiKey = await this.secrets.getApiKey('gemini');
+    if (geminiKey) {
+      this.registerProvider(new GeminiProvider(
+        geminiKey, cfg.geminiModel, cfg.geminiBaseUrl, cfg.requestTimeout
+      ));
+    }
+
+    const kimiKey = await this.secrets.getApiKey('kimi');
+    if (kimiKey) {
+      this.registerProvider(new KimiProvider(
+        kimiKey, cfg.kimiModel, cfg.kimiBaseUrl, cfg.requestTimeout
+      ));
+    }
+
+    const zhipuKey = await this.secrets.getApiKey('zhipu');
+    if (zhipuKey) {
+      this.registerProvider(new ZhipuProvider(
+        zhipuKey, cfg.zhipuModel, cfg.zhipuBaseUrl, cfg.requestTimeout
+      ));
+    }
+
     await this.selectProvider(cfg.preferredProvider as ProviderType | 'auto');
   }
 
@@ -106,7 +139,7 @@ export class AIProviderManager {
       }
     }
 
-    const priority: ProviderType[] = ['ollama', 'lmstudio', 'local-wasm', 'anthropic', 'openai'];
+    const priority: ProviderType[] = ['ollama', 'lmstudio', 'local-wasm', 'anthropic', 'openai', 'qwen', 'gemini', 'kimi', 'zhipu'];
     const checks = await Promise.all(
       priority.map(async (type) => {
         const provider = this.providers.get(type);
@@ -152,12 +185,13 @@ export class AIProviderManager {
   async chat(messages: Message[], options?: ChatOptions): Promise<AIResponse> {
     if (!this.activeProvider) {
       throw new Error(
-        'No AI provider available. Start Ollama or LM Studio locally, or configure an API key (Anthropic/OpenAI). Then run "Alpaquitay AI: Refresh Providers".'
+        'No AI provider available. Start Ollama or LM Studio locally, or configure an API key (Anthropic/OpenAI/Qwen). Then run "Alpaquitay AI: Refresh Providers".'
       );
     }
     const merged: ChatOptions = {
       maxTokens: this.config.maxTokens,
       temperature: this.config.temperature,
+      reasoningEffort: this.config.openaiReasoningEffort,
       ...options
     };
     return this.activeProvider.chat(messages, merged);
@@ -167,6 +201,7 @@ export class AIProviderManager {
     const merged: ChatOptions = {
       maxTokens: this.config.maxTokens,
       temperature: this.config.temperature,
+      reasoningEffort: this.config.openaiReasoningEffort,
       ...options,
     };
 
@@ -185,7 +220,7 @@ export class AIProviderManager {
       }
       if (!this.activeProvider) {
         throw new Error(
-          'No AI provider available. Start Ollama or LM Studio locally, or configure an API key (Anthropic/OpenAI). Then run "Alpaquitay AI: Refresh Providers".'
+          'No AI provider available. Start Ollama or LM Studio locally, or configure an API key (Anthropic/OpenAI/Qwen). Then run "Alpaquitay AI: Refresh Providers".'
         );
       }
       return this.activeProvider.complete(prompt, merged);
@@ -209,7 +244,12 @@ export class AIProviderManager {
     const resolvedDestination = destination
       ?? (provider instanceof PrivacyBoundaryProvider || !isLocalAIProvider(provider) ? 'cloud' : 'local');
     this.providerDestinations.set(provider.type, resolvedDestination);
-    this.providers.set(provider.type, withPrivacyBoundary(provider, resolvedDestination));
+    this.providers.set(provider.type, withPrivacyBoundary(withProviderMetrics(provider), resolvedDestination));
+  }
+
+  /** Per-call metrics (latency, tokens, cache) recorded for every provider. Value-free: counts only. */
+  getProviderMetrics(): { recent: readonly ProviderCallMetric[]; summary: ProviderMetricsSummary } {
+    return { recent: getProviderMetrics(), summary: summarizeProviderMetrics() };
   }
 
   refreshProviders(): void {

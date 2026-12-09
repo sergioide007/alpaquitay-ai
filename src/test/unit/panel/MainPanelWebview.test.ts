@@ -77,7 +77,7 @@ describe('MainPanel changes webview', () => {
     expect(body).toContain('data-p="local-wasm"');
     expect(body).toContain('id="s-preferred-provider"');
     expect(body).toContain('Qwen 2.5 Coder · 1.5B');
-    expect(script).toContain("const PROVIDERS=['local-wasm','anthropic','openai','ollama','lmstudio']");
+    expect(script).toContain("const PROVIDERS=['local-wasm','anthropic','openai','qwen','gemini','kimi','zhipu','ollama','lmstudio']");
     expect(() => new Function(script)).not.toThrow();
   });
 

@@ -60,7 +60,7 @@ import { HierarchicalMemory } from '../core/HierarchicalMemory';
 import { WebviewMessage, ModelOption, TaskStatus, SkillContext, SpecTask, ProviderType, ArchDiagram, ArchDiagramPatch, ArchNode, ArchEdge, ArchNodeType, AIProvider } from '../core/interfaces';
 import { thoughtStream } from '../core/harness/AgentThoughtStream';
 import { AlpaquitayConfig } from '../core/config';
-import { MODEL_CATALOG, catalogJson, DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MODEL } from '../core/ModelCatalog';
+import { MODEL_CATALOG, catalogJson, getModelCapabilities, DEFAULT_ANTHROPIC_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_KIMI_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_QWEN_MODEL, DEFAULT_ZHIPU_MODEL } from '../core/ModelCatalog';
 
 const PATH_SKILLS = new Set(['create-file', 'refactor', 'generate-tests']);
 const SPEC_SKILLS = new Set(['generate-from-spec', 'validate-against-spec']);
@@ -333,13 +333,17 @@ export class MainPanel {
       const catalog = MODEL_CATALOG[info.type];
       if (catalog?.length) {
         // Cloud providers: expose every model from the catalog
-        const activeModelId = info.type === 'anthropic'
-          ? this.config.anthropicModel
-          : info.type === 'openai'
-            ? this.config.openaiModel
-            : catalog[0].id;
+        const cloudModels: Record<string, string> = {
+          anthropic: this.config.anthropicModel,
+          openai: this.config.openaiModel,
+          qwen: this.config.qwenModel,
+          gemini: this.config.geminiModel,
+          kimi: this.config.kimiModel,
+          zhipu: this.config.zhipuModel,
+        };
+        const activeModelId = cloudModels[info.type] ?? catalog[0].id;
         for (const m of catalog) {
-          models.push({ id: `${info.type}:${m.id}`, label: `${m.label} (${info.name})`, provider: info.type, isLocal: false, active: info.type === activeType });
+          models.push({ id: `${info.type}:${m.id}`, label: `${m.label} (${info.name})`, provider: info.type, isLocal: false, active: info.type === activeType, note: getModelCapabilities(info.type, m.id)?.privacyNote });
         }
         // Ensure the currently configured model appears even if not in catalog
         if (!catalog.find(m => m.id === activeModelId)) {
@@ -2982,6 +2986,19 @@ export class MainPanel {
         // OpenAI
         openaiModel: cfg.get('openai.model', DEFAULT_OPENAI_MODEL),
         openaiBaseUrl: cfg.get('openai.baseUrl', 'https://api.openai.com/v1'),
+        // Qwen (Model Studio)
+        qwenModel: cfg.get('qwen.model', DEFAULT_QWEN_MODEL),
+        qwenBaseUrl: cfg.get('qwen.baseUrl', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1'),
+        // Gemini (AI Studio)
+        geminiModel: cfg.get('gemini.model', DEFAULT_GEMINI_MODEL),
+        geminiBaseUrl: cfg.get('gemini.baseUrl', 'https://generativelanguage.googleapis.com/v1beta'),
+        // Kimi (Moonshot)
+        kimiModel: cfg.get('kimi.model', DEFAULT_KIMI_MODEL),
+        kimiBaseUrl: cfg.get('kimi.baseUrl', 'https://api.moonshot.ai/v1'),
+        // Z.ai / Zhipu GLM
+        zhipuModel: cfg.get('zhipu.model', DEFAULT_ZHIPU_MODEL),
+        zhipuBaseUrl: cfg.get('zhipu.baseUrl', 'https://api.z.ai/api/paas/v4'),
+        openaiReasoningEffort: cfg.get('openai.reasoningEffort', ''),
         // Ollama
         ollamaModel: cfg.get('ollama.model', 'codellama'),
         ollamaEndpoint: cfg.get('ollama.endpoint', 'http://localhost:11434'),
@@ -3018,6 +3035,15 @@ export class MainPanel {
     await set('anthropic.baseUrl', settings.anthropicBaseUrl);
     await set('openai.model', settings.openaiModel);
     await set('openai.baseUrl', settings.openaiBaseUrl);
+    await set('qwen.model', settings.qwenModel);
+    await set('qwen.baseUrl', settings.qwenBaseUrl);
+    await set('gemini.model', settings.geminiModel);
+    await set('gemini.baseUrl', settings.geminiBaseUrl);
+    await set('kimi.model', settings.kimiModel);
+    await set('kimi.baseUrl', settings.kimiBaseUrl);
+    await set('zhipu.model', settings.zhipuModel);
+    await set('zhipu.baseUrl', settings.zhipuBaseUrl);
+    await set('openai.reasoningEffort', settings.openaiReasoningEffort || undefined);
     await set('ollama.model', settings.ollamaModel);
     await set('ollama.endpoint', settings.ollamaEndpoint);
     await set('lmstudio.endpoint', settings.lmstudioEndpoint);
@@ -3151,7 +3177,7 @@ export class MainPanel {
   private _watchProviderSettings(): void {
     let timer: NodeJS.Timeout | undefined;
     const sub = vscode.workspace.onDidChangeConfiguration(e => {
-      const relevant = ['localEngine', 'preferredProvider', 'ollama', 'lmstudio', 'anthropic', 'openai']
+      const relevant = ['localEngine', 'preferredProvider', 'ollama', 'lmstudio', 'anthropic', 'openai', 'qwen', 'gemini', 'kimi', 'zhipu']
         .some(k => e.affectsConfiguration(`alpaquitay-ai.${k}`));
       if (!relevant) { return; }
       if (timer) { clearTimeout(timer); }
@@ -3869,6 +3895,10 @@ ${DOCS_HTML}
           <button class="ptab" data-p="local-wasm">Alpaquitay AI · Local</button>
           <button class="ptab active" data-p="anthropic">Anthropic</button>
           <button class="ptab" data-p="openai">OpenAI</button>
+          <button class="ptab" data-p="qwen">Qwen</button>
+          <button class="ptab" data-p="gemini">Gemini</button>
+          <button class="ptab" data-p="kimi">Kimi</button>
+          <button class="ptab" data-p="zhipu">Z.ai GLM</button>
           <button class="ptab" data-p="ollama">Ollama</button>
           <button class="ptab" data-p="lmstudio">LM Studio</button>
         </div>
@@ -3880,6 +3910,10 @@ ${DOCS_HTML}
             <option value="local-wasm">Alpaquitay AI · Qwen 2.5 (on-device)</option>
             <option value="ollama">Ollama</option><option value="lmstudio">LM Studio</option>
             <option value="anthropic">Anthropic</option><option value="openai">OpenAI</option>
+            <option value="qwen">Qwen (Model Studio)</option>
+            <option value="gemini">Gemini (AI Studio)</option>
+            <option value="kimi">Moonshot Kimi</option>
+            <option value="zhipu">Z.ai / Zhipu GLM</option>
           </select></div>
         </div>
 
@@ -3909,6 +3943,7 @@ ${DOCS_HTML}
             <div class="setting-lbl"><div class="setting-name">Base URL</div><div class="setting-desc">Override for proxies or compatible APIs</div></div>
             <div class="setting-ctrl"><input class="si si-wide" id="s-anthropic-baseUrl" type="text" placeholder="https://api.anthropic.com/v1"></div>
           </div>
+          <div class="setting-note" id="anthropic-privacy-note" style="display:none"></div>
           <div class="setting-note">API key is stored in OS keychain. Use <strong>Ctrl+Alt+A &gt; Configure AI Provider</strong> to set it.</div>
         </div>
 
@@ -3925,6 +3960,87 @@ ${DOCS_HTML}
           <div class="setting-row">
             <div class="setting-lbl"><div class="setting-name">Base URL</div><div class="setting-desc">Override for Azure OpenAI or compatible APIs</div></div>
             <div class="setting-ctrl"><input class="si si-wide" id="s-openai-baseUrl" type="text" placeholder="https://api.openai.com/v1"></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Reasoning effort</div><div class="setting-desc">For reasoning models (GPT-5/6, o-series). Empty = model default</div></div>
+            <div class="setting-ctrl"><select class="si si-wide" id="s-openai-reasoningEffort">
+              <option value="">Model default</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="xhigh">Extra high</option>
+              <option value="max">Max</option>
+            </select></div>
+          </div>
+          <div class="setting-note">API key is stored in OS keychain. Use <strong>Ctrl+Alt+A &gt; Configure AI Provider</strong> to set it.</div>
+        </div>
+
+        <!-- Qwen (Alibaba Cloud Model Studio) -->
+        <div id="ps-qwen" class="ps-section" style="display:none">
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Model</div><div class="setting-desc" id="qwen-model-desc">1M context</div></div>
+            <div class="setting-ctrl"><select class="si si-wide" id="s-qwen-model"></select></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Max output tokens</div><div class="setting-desc">Overrides global limit for this provider</div></div>
+            <div class="setting-ctrl"><input class="si" id="s-qwen-maxTokens" type="number" min="256" max="131072" step="256" value="4096"></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Base URL</div><div class="setting-desc">OpenAI-compatible endpoint (Singapore/Intl by default)</div></div>
+            <div class="setting-ctrl"><input class="si si-wide" id="s-qwen-baseUrl" type="text" placeholder="https://dashscope-intl.aliyuncs.com/compatible-mode/v1"></div>
+          </div>
+          <div class="setting-note">API key is stored in OS keychain. Use <strong>Ctrl+Alt+A &gt; Configure AI Provider</strong> to set it. Beijing region: <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code></div>
+        </div>
+
+        <!-- Gemini (Google AI Studio, native generateContent) -->
+        <div id="ps-gemini" class="ps-section" style="display:none">
+          <div class="setting-note">Gemini 4 uses implicit caching — no explicit cache calls — and thinking tokens count inside the output budget (min 32,768).</div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Model</div><div class="setting-desc" id="gemini-model-desc">1M context</div></div>
+            <div class="setting-ctrl"><select class="si si-wide" id="s-gemini-model"></select></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Max output tokens</div><div class="setting-desc">Minimum 32,768 for Gemini 4 (thinking included)</div></div>
+            <div class="setting-ctrl"><input class="si" id="s-gemini-maxTokens" type="number" min="256" max="131072" step="256" value="4096"></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Base URL</div><div class="setting-desc">AI Studio endpoint (override for proxies)</div></div>
+            <div class="setting-ctrl"><input class="si si-wide" id="s-gemini-baseUrl" type="text" placeholder="https://generativelanguage.googleapis.com/v1beta"></div>
+          </div>
+          <div class="setting-note" id="gemini-privacy-note" style="display:none"></div>
+          <div class="setting-note">API key is stored in OS keychain. Use <strong>Ctrl+Alt+A &gt; Configure AI Provider</strong> to set it.</div>
+        </div>
+
+        <!-- Kimi (Moonshot AI, OpenAI-compatible) -->
+        <div id="ps-kimi" class="ps-section" style="display:none">
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Model</div><div class="setting-desc" id="kimi-model-desc">1M context</div></div>
+            <div class="setting-ctrl"><select class="si si-wide" id="s-kimi-model"></select></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Max output tokens</div><div class="setting-desc">Overrides global limit for this provider</div></div>
+            <div class="setting-ctrl"><input class="si" id="s-kimi-maxTokens" type="number" min="256" max="131072" step="256" value="4096"></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Base URL</div><div class="setting-desc">OpenAI-compatible endpoint</div></div>
+            <div class="setting-ctrl"><input class="si si-wide" id="s-kimi-baseUrl" type="text" placeholder="https://api.moonshot.ai/v1"></div>
+          </div>
+          <div class="setting-note">API key is stored in OS keychain. Use <strong>Ctrl+Alt+A &gt; Configure AI Provider</strong> to set it.</div>
+        </div>
+
+        <!-- Z.ai / Zhipu GLM (OpenAI-compatible) -->
+        <div id="ps-zhipu" class="ps-section" style="display:none">
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Model</div><div class="setting-desc" id="zhipu-model-desc">1M context</div></div>
+            <div class="setting-ctrl"><select class="si si-wide" id="s-zhipu-model"></select></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Max output tokens</div><div class="setting-desc">Overrides global limit for this provider</div></div>
+            <div class="setting-ctrl"><input class="si" id="s-zhipu-maxTokens" type="number" min="256" max="131072" step="256" value="4096"></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Base URL</div><div class="setting-desc">Coding Plan: <code>https://api.z.ai/api/coding/paas/v4</code></div></div>
+            <div class="setting-ctrl"><input class="si si-wide" id="s-zhipu-baseUrl" type="text" placeholder="https://api.z.ai/api/paas/v4"></div>
           </div>
           <div class="setting-note">API key is stored in OS keychain. Use <strong>Ctrl+Alt+A &gt; Configure AI Provider</strong> to set it.</div>
         </div>
@@ -4105,7 +4221,7 @@ function renderModels(models) {
   S.models = models;
   const sel = document.getElementById('modelSel');
   sel.innerHTML = models.length
-    ? models.map(m => \`<option value="\${esc(m.id)}">\${esc(m.label)}\${m.isLocal ? ' [local]' : ''}</option>\`).join('')
+    ? models.map(m => \`<option value="\${esc(m.id)}" data-note="\${esc(m.note??'')}">\${esc(m.label)}\${m.isLocal ? ' [local]' : ''}</option>\`).join('')
     : '<option value="">No provider available</option>';
   const active = models.find(m => m.active);
   if (active) { sel.value = active.id; }
@@ -4180,6 +4296,9 @@ document.getElementById('cfgBtn').addEventListener('click', () => vscode.postMes
 document.getElementById('modelSel').addEventListener('change', e => {
   const [pt] = e.target.value.split(':');
   if (pt) vscode.postMessage({ type:'switch-provider', providerType: pt });
+  // Surface catalog privacy/deprecation notes (e.g. Fable 5.2 retention, Argon redirect) on quick switch.
+  const note = e.target.selectedOptions?.[0]?.dataset?.note;
+  if (note) toast(note, 'info');
 });
 const chatInput  = document.getElementById('chatInput');
 const sendBtn    = document.getElementById('sendBtn');
@@ -4686,7 +4805,7 @@ function showSkillResult(msg) {
 }
 // -- Provider tabs -----------------------------------------------------------
 (function(){
-  const PROVIDERS=['local-wasm','anthropic','openai','ollama','lmstudio'];
+  const PROVIDERS=['local-wasm','anthropic','openai','qwen','gemini','kimi','zhipu','ollama','lmstudio'];
   function switchProvider(p){
     document.querySelectorAll('.ptab').forEach(b=>b.classList.toggle('active',b.dataset.p===p));
     PROVIDERS.forEach(id=>{ const el=document.getElementById('ps-'+id); if(el) el.style.display=id===p?'':'none'; });
@@ -4705,11 +4824,25 @@ function showSkillResult(msg) {
         if(desc) desc.textContent=\`\${m.contextWindow.toLocaleString()} ctx window · max \${m.maxOutput.toLocaleString()} output tokens\`;
         const tokEl=document.getElementById('s-'+provId+'-maxTokens');
         if(tokEl&&parseInt(tokEl.value)>m.maxOutput) tokEl.value=String(m.maxOutput);
+        syncPrivacyNote(provId,m);
       }
     });
   }
+  // Privacy/retention metadata from the catalog (e.g. Claude Fable 5.2's 30-day retention).
+  function syncPrivacyNote(provId,m){
+    const el=document.getElementById(provId+'-privacy-note');
+    if(!el) return;
+    el.style.display=m?.privacyNote?'':'none';
+    el.textContent=m?.privacyNote||'';
+  }
   buildModelSelect('anthropic');
   buildModelSelect('openai');
+  buildModelSelect('qwen');
+  buildModelSelect('gemini');
+  buildModelSelect('kimi');
+  buildModelSelect('zhipu');
+  // Exposed for renderSettings so the note is correct on load too.
+  window.__syncPrivacyNote=syncPrivacyNote;
 })();
 
 // -- Temperature slider ------------------------------------------------------
@@ -4746,8 +4879,44 @@ function renderSettings(cfg){
   setSel('s-openai-model',  cfg.openaiModel??'${DEFAULT_OPENAI_MODEL}');
   setVal('s-openai-maxTokens', cfg.maxTokens??4096);
   setVal('s-openai-baseUrl', cfg.openaiBaseUrl??'https://api.openai.com/v1');
+  setSel('s-openai-reasoningEffort', cfg.openaiReasoningEffort??'');
   const om=MODEL_CATALOG?.openai?.find(m=>m.id===(cfg.openaiModel??'${DEFAULT_OPENAI_MODEL}'));
   if(om){ const d=document.getElementById('openai-model-desc'); if(d) d.textContent=\`\${om.contextWindow.toLocaleString()} ctx window · max \${om.maxOutput.toLocaleString()} output tokens\`; }
+
+  // Qwen (Model Studio)
+  setSel('s-qwen-model',  cfg.qwenModel??'${DEFAULT_QWEN_MODEL}');
+  setVal('s-qwen-maxTokens', cfg.maxTokens??4096);
+  setVal('s-qwen-baseUrl', cfg.qwenBaseUrl??'https://dashscope-intl.aliyuncs.com/compatible-mode/v1');
+  const qm=MODEL_CATALOG?.qwen?.find(m=>m.id===(cfg.qwenModel??'${DEFAULT_QWEN_MODEL}'));
+  if(qm){ const d=document.getElementById('qwen-model-desc'); if(d) d.textContent=\`\${qm.contextWindow.toLocaleString()} ctx window · max \${qm.maxOutput.toLocaleString()} output tokens\`; }
+
+  // Gemini (AI Studio)
+  setSel('s-gemini-model',  cfg.geminiModel??'${DEFAULT_GEMINI_MODEL}');
+  setVal('s-gemini-maxTokens', cfg.maxTokens??4096);
+  setVal('s-gemini-baseUrl', cfg.geminiBaseUrl??'https://generativelanguage.googleapis.com/v1beta');
+  const gm=MODEL_CATALOG?.gemini?.find(m=>m.id===(cfg.geminiModel??'${DEFAULT_GEMINI_MODEL}'));
+  if(gm){ const d=document.getElementById('gemini-model-desc'); if(d) d.textContent=\`\${gm.contextWindow.toLocaleString()} ctx window · max \${gm.maxOutput.toLocaleString()} output tokens\`; }
+
+  // Kimi (Moonshot)
+  setSel('s-kimi-model',  cfg.kimiModel??'${DEFAULT_KIMI_MODEL}');
+  setVal('s-kimi-maxTokens', cfg.maxTokens??4096);
+  setVal('s-kimi-baseUrl', cfg.kimiBaseUrl??'https://api.moonshot.ai/v1');
+  const km=MODEL_CATALOG?.kimi?.find(m=>m.id===(cfg.kimiModel??'${DEFAULT_KIMI_MODEL}'));
+  if(km){ const d=document.getElementById('kimi-model-desc'); if(d) d.textContent=\`\${km.contextWindow.toLocaleString()} ctx window · max \${km.maxOutput.toLocaleString()} output tokens\`; }
+
+  // Z.ai / Zhipu GLM
+  setSel('s-zhipu-model',  cfg.zhipuModel??'${DEFAULT_ZHIPU_MODEL}');
+  setVal('s-zhipu-maxTokens', cfg.maxTokens??4096);
+  setVal('s-zhipu-baseUrl', cfg.zhipuBaseUrl??'https://api.z.ai/api/paas/v4');
+  const zm=MODEL_CATALOG?.zhipu?.find(m=>m.id===(cfg.zhipuModel??'${DEFAULT_ZHIPU_MODEL}'));
+  if(zm){ const d=document.getElementById('zhipu-model-desc'); if(d) d.textContent=\`\${zm.contextWindow.toLocaleString()} ctx window · max \${zm.maxOutput.toLocaleString()} output tokens\`; }
+
+  // Privacy/retention notes for the selected model of every catalog provider (Fable 5.2, Argon…).
+  ['anthropic','openai','qwen','gemini','kimi','zhipu'].forEach(p=>{
+    const selEl=document.getElementById('s-'+p+'-model');
+    const m=MODEL_CATALOG?.[p]?.find(x=>x.id===(selEl?.value||cfg[p+'Model']||''));
+    if(window.__syncPrivacyNote) window.__syncPrivacyNote(p,m);
+  });
 
   // Ollama
   setVal('s-ollama-model',    cfg.ollamaModel??'codellama');
@@ -4781,6 +4950,15 @@ document.getElementById('s-save').addEventListener('click',()=>{
     anthropicBaseUrl:  v('s-anthropic-baseUrl'),
     openaiModel:       v('s-openai-model'),
     openaiBaseUrl:     v('s-openai-baseUrl'),
+    qwenModel:         v('s-qwen-model'),
+    qwenBaseUrl:       v('s-qwen-baseUrl'),
+    geminiModel:       v('s-gemini-model'),
+    geminiBaseUrl:     v('s-gemini-baseUrl'),
+    kimiModel:         v('s-kimi-model'),
+    kimiBaseUrl:       v('s-kimi-baseUrl'),
+    zhipuModel:        v('s-zhipu-model'),
+    zhipuBaseUrl:      v('s-zhipu-baseUrl'),
+    openaiReasoningEffort: v('s-openai-reasoningEffort'),
     ollamaModel:       v('s-ollama-model'),
     ollamaEndpoint:    v('s-ollama-endpoint'),
     lmstudioEndpoint:  v('s-lmstudio-endpoint'),
@@ -4796,6 +4974,11 @@ document.getElementById('s-reset').addEventListener('click',()=>{
     mcp_filesystem:true, mcp_git:true,
     anthropicModel:'${DEFAULT_ANTHROPIC_MODEL}', anthropicBaseUrl:'https://api.anthropic.com/v1',
     openaiModel:'${DEFAULT_OPENAI_MODEL}', openaiBaseUrl:'https://api.openai.com/v1',
+    qwenModel:'${DEFAULT_QWEN_MODEL}', qwenBaseUrl:'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+    geminiModel:'${DEFAULT_GEMINI_MODEL}', geminiBaseUrl:'https://generativelanguage.googleapis.com/v1beta',
+    kimiModel:'${DEFAULT_KIMI_MODEL}', kimiBaseUrl:'https://api.moonshot.ai/v1',
+    zhipuModel:'${DEFAULT_ZHIPU_MODEL}', zhipuBaseUrl:'https://api.z.ai/api/paas/v4',
+    openaiReasoningEffort:'',
     ollamaModel:'codellama', ollamaEndpoint:'http://localhost:11434',
     lmstudioEndpoint:'http://localhost:1234',
   });
