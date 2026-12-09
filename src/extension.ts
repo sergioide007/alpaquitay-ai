@@ -34,6 +34,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const privacy = new PrivacyManager(context.globalState, outputChannel);
   const config = new AlpaquitayConfig();
   const aiManager = new AIProviderManager(secrets, config);
+  aiManager.setLogger(msg => outputChannel.appendLine(msg));
   const localEngine = new LocalEngineHost(context.extensionUri, context.globalState);
   context.subscriptions.push(localEngine);
   aiManager.setLocalEngine(localEngine);

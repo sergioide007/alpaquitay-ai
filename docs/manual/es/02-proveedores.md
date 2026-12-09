@@ -148,6 +148,18 @@ Ambos hablan la API **compatible con OpenAI** de Chat Completions, así que func
 | Kimi | `kimi-k3.1-pro` (por defecto), `kimi-k3.1-pro-highspeed`, `kimi-k3` | Contexto de 1M; URL base `https://api.moonshot.ai/v1` |
 | Z.ai GLM | `glm-5.4` (por defecto), `glm-5.3-flash`, `glm-5v-turbo` (visión) | 1M de contexto / 128k de salida para GLM-5.4; usuarios del Coding Plan cambian `alpaquitay-ai.zhipu.baseUrl` a `https://api.z.ai/api/coding/paas/v4` |
 
+### Enrutado por tarea y fallback
+
+Con `alpaquitay-ai.routing.enabled` (**Settings → Task Routing**), Alpaquitay elige el modelo según la tarea en lugar de fijar un solo proveedor:
+
+- **explore** — búsquedas, lectura, resúmenes: prefiere modelos locales, rápidos y sin razonamiento.
+- **code** — ediciones, diffs, tests, llamadas a herramientas: equilibrio coste/calidad/latencia.
+- **architect** — diseño, refactors multi-archivo, contexto largo: modelos con razonamiento y salida amplia.
+
+La selección es determinista y prioriza la privacidad: el modo solo-local nunca enruta a la nube, los modelos deprecados se descartan salvo que los fijes, y un bono de estabilidad mantiene el mismo proveedor dentro de una fase para no romper la caché de prefijo. Los pins por perfil (`routing.exploreModel` / `codeModel` / `architectModel`) aceptan `provider:model` o un id de modelo.
+
+`alpaquitay-ai.routing.fallback` gestiona errores transitorios (429/5xx/timeouts): `retry` reintenta con backoff exponencial + jitter en el mismo proveedor; `retry-switch` puede cambiar de proveedor — **nunca** de local a nube. Los eventos de enrutado y fallback se registran sin valores en el canal *Alpaquitay AI*, y el comando **Show Provider Metrics** (`Ctrl+Shift+P`) muestra llamadas, latencia y totales de tokens.
+
 ## El límite de privacidad
 
 Cuando la petición va a un proveedor en la nube, pasa antes por el **límite de privacidad** (`PrivacyBoundaryProvider`):

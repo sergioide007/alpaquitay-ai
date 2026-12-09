@@ -21,11 +21,16 @@ export interface AIProvider {
   complete(prompt: string, options?: ChatOptions): Promise<string>;
 }
 
+/** Task profile for intelligent model routing (see src/routing/TaskRouter.ts). */
+export type TaskProfile = 'explore' | 'code' | 'architect';
+
 export interface ChatOptions {
   maxTokens?: number;
   temperature?: number;
   /** Reasoning effort for models that expose it (OpenAI: low | medium | high | xhigh | max). Ignored elsewhere. */
   reasoningEffort?: string;
+  /** Routing profile for this call; auto-classified from the last user message when absent. */
+  taskProfile?: TaskProfile;
   systemPrompt?: string;
   onProgress?: (stage: string, percentage: number) => void;
 }

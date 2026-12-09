@@ -2999,6 +2999,12 @@ export class MainPanel {
         zhipuModel: cfg.get('zhipu.model', DEFAULT_ZHIPU_MODEL),
         zhipuBaseUrl: cfg.get('zhipu.baseUrl', 'https://api.z.ai/api/paas/v4'),
         openaiReasoningEffort: cfg.get('openai.reasoningEffort', ''),
+        // Task routing
+        routingEnabled: cfg.get('routing.enabled', false),
+        routingFallback: cfg.get('routing.fallback', 'retry'),
+        routingExploreModel: cfg.get('routing.exploreModel', ''),
+        routingCodeModel: cfg.get('routing.codeModel', ''),
+        routingArchitectModel: cfg.get('routing.architectModel', ''),
         // Ollama
         ollamaModel: cfg.get('ollama.model', 'codellama'),
         ollamaEndpoint: cfg.get('ollama.endpoint', 'http://localhost:11434'),
@@ -3044,6 +3050,11 @@ export class MainPanel {
     await set('zhipu.model', settings.zhipuModel);
     await set('zhipu.baseUrl', settings.zhipuBaseUrl);
     await set('openai.reasoningEffort', settings.openaiReasoningEffort || undefined);
+    await set('routing.enabled', settings.routingEnabled);
+    await set('routing.fallback', settings.routingFallback);
+    await set('routing.exploreModel', settings.routingExploreModel || '');
+    await set('routing.codeModel', settings.routingCodeModel || '');
+    await set('routing.architectModel', settings.routingArchitectModel || '');
     await set('ollama.model', settings.ollamaModel);
     await set('ollama.endpoint', settings.ollamaEndpoint);
     await set('lmstudio.endpoint', settings.lmstudioEndpoint);
@@ -3177,7 +3188,7 @@ export class MainPanel {
   private _watchProviderSettings(): void {
     let timer: NodeJS.Timeout | undefined;
     const sub = vscode.workspace.onDidChangeConfiguration(e => {
-      const relevant = ['localEngine', 'preferredProvider', 'ollama', 'lmstudio', 'anthropic', 'openai', 'qwen', 'gemini', 'kimi', 'zhipu']
+      const relevant = ['localEngine', 'preferredProvider', 'ollama', 'lmstudio', 'anthropic', 'openai', 'qwen', 'gemini', 'kimi', 'zhipu', 'routing']
         .some(k => e.affectsConfiguration(`alpaquitay-ai.${k}`));
       if (!relevant) { return; }
       if (timer) { clearTimeout(timer); }
@@ -4075,6 +4086,36 @@ ${DOCS_HTML}
         </div>
       </div>
 
+      <!-- ── Task routing ────────────────────────────────────────────────── -->
+      <div class="settings-section">
+        <h4>Task Routing</h4>
+        <div class="setting-note">When enabled, Alpaquitay picks the model per task — explore (fast/cheap), code (balanced) or architect (reasoning/long context) — using the catalog, capabilities and recent provider metrics. Fallback retries transient errors (429/5xx/timeouts) and can switch providers without crossing the privacy boundary.</div>
+        <div class="setting-row">
+          <div class="setting-lbl"><div class="setting-name">Enable task routing</div><div class="setting-desc">Auto-select model per task profile</div></div>
+          <div class="setting-ctrl"><input id="s-routing-enabled" type="checkbox"></div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-lbl"><div class="setting-name">Fallback policy</div><div class="setting-desc">On transient provider errors</div></div>
+          <div class="setting-ctrl"><select class="si si-wide" id="s-routing-fallback">
+            <option value="off">Off</option>
+            <option value="retry">Retry same provider</option>
+            <option value="retry-switch">Retry + switch provider</option>
+          </select></div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-lbl"><div class="setting-name">Explore model</div><div class="setting-desc">Pin for search/read tasks — 'provider:model' or blank for auto</div></div>
+          <div class="setting-ctrl"><input class="si si-wide" id="s-routing-exploreModel" type="text" placeholder="auto"></div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-lbl"><div class="setting-name">Code model</div><div class="setting-desc">Pin for edit/test/tool-calling tasks</div></div>
+          <div class="setting-ctrl"><input class="si si-wide" id="s-routing-codeModel" type="text" placeholder="auto"></div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-lbl"><div class="setting-name">Architect model</div><div class="setting-desc">Pin for design/refactor/long-context tasks</div></div>
+          <div class="setting-ctrl"><input class="si si-wide" id="s-routing-architectModel" type="text" placeholder="auto"></div>
+        </div>
+      </div>
+
       <!-- ── Global LLM Defaults ─────────────────────────────────────────── -->
       <div class="settings-section">
         <h4>Global Defaults</h4>
@@ -4296,9 +4337,10 @@ document.getElementById('cfgBtn').addEventListener('click', () => vscode.postMes
 document.getElementById('modelSel').addEventListener('change', e => {
   const [pt] = e.target.value.split(':');
   if (pt) vscode.postMessage({ type:'switch-provider', providerType: pt });
-  // Surface catalog privacy/deprecation notes (e.g. Fable 5.2 retention, Argon redirect) on quick switch.
+  // Surface catalog privacy/deprecation notes (e.g. Fable 5.2 retention, Argon redirect) on explicit selection only.
+  // Long notes are truncated: the full text lives in Settings → AI Provider.
   const note = e.target.selectedOptions?.[0]?.dataset?.note;
-  if (note) toast(note, 'info');
+  if (note) toast(note.length > 140 ? note.slice(0, 137).trimEnd() + '… (see Settings)' : note, 'info');
 });
 const chatInput  = document.getElementById('chatInput');
 const sendBtn    = document.getElementById('sendBtn');
@@ -4918,6 +4960,13 @@ function renderSettings(cfg){
     if(window.__syncPrivacyNote) window.__syncPrivacyNote(p,m);
   });
 
+  // Task routing
+  setChk('s-routing-enabled', cfg.routingEnabled??false);
+  setSel('s-routing-fallback', cfg.routingFallback??'retry');
+  setVal('s-routing-exploreModel', cfg.routingExploreModel??'');
+  setVal('s-routing-codeModel', cfg.routingCodeModel??'');
+  setVal('s-routing-architectModel', cfg.routingArchitectModel??'');
+
   // Ollama
   setVal('s-ollama-model',    cfg.ollamaModel??'codellama');
   setVal('s-ollama-maxTokens',2048);
@@ -4959,6 +5008,11 @@ document.getElementById('s-save').addEventListener('click',()=>{
     zhipuModel:        v('s-zhipu-model'),
     zhipuBaseUrl:      v('s-zhipu-baseUrl'),
     openaiReasoningEffort: v('s-openai-reasoningEffort'),
+    routingEnabled:      g('s-routing-enabled')?.checked??false,
+    routingFallback:     v('s-routing-fallback')||'retry',
+    routingExploreModel: v('s-routing-exploreModel'),
+    routingCodeModel:    v('s-routing-codeModel'),
+    routingArchitectModel: v('s-routing-architectModel'),
     ollamaModel:       v('s-ollama-model'),
     ollamaEndpoint:    v('s-ollama-endpoint'),
     lmstudioEndpoint:  v('s-lmstudio-endpoint'),
@@ -4979,6 +5033,8 @@ document.getElementById('s-reset').addEventListener('click',()=>{
     kimiModel:'${DEFAULT_KIMI_MODEL}', kimiBaseUrl:'https://api.moonshot.ai/v1',
     zhipuModel:'${DEFAULT_ZHIPU_MODEL}', zhipuBaseUrl:'https://api.z.ai/api/paas/v4',
     openaiReasoningEffort:'',
+    routingEnabled:false, routingFallback:'retry',
+    routingExploreModel:'', routingCodeModel:'', routingArchitectModel:'',
     ollamaModel:'codellama', ollamaEndpoint:'http://localhost:11434',
     lmstudioEndpoint:'http://localhost:1234',
   });

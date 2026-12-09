@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Manual contents">
-  <p class="side-title">User manual <span class="ver">v3.10.12</span></p>
+  <p class="side-title">User manual <span class="ver">v3.11.0</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Home</a></li>
 <li><a href="../installation/"><span class="n">01</span>Installation and first steps</a></li>
@@ -359,6 +359,15 @@ ollama pull qwen4:35b-a3b     # first open Qwen4: MoE ~3B active, 1M context —
 </tr>
 </tbody>
 </table></div>
+<h3 id="task-routing-and-fallback">Task routing and fallback</h3>
+<p>With <code>alpaquitay-ai.routing.enabled</code> (<strong>Settings → Task Routing</strong>), Alpaquitay chooses the model per task instead of pinning one provider:</p>
+<ul>
+<li><strong>explore</strong> — search, reading, summaries: prefers local, fast, non-reasoning models.</li>
+<li><strong>code</strong> — edits, diffs, tests, tool calls: balanced cost/quality/latency.</li>
+<li><strong>architect</strong> — design, multi-file refactors, long context: reasoning models with wide output.</li>
+</ul>
+<p>Selection is deterministic and privacy-first: local-only mode never routes to the cloud, deprecated models are skipped unless you pin them, and a sticky-provider bonus keeps prompt-cache prefixes warm within a phase. Per-profile pins (<code>routing.exploreModel</code> / <code>codeModel</code> / <code>architectModel</code>) accept <code>provider:model</code> or a bare model id.</p>
+<p><code>alpaquitay-ai.routing.fallback</code> handles transient errors (429/5xx/timeouts): <code>retry</code> re-runs with exponential backoff + jitter on the same provider; <code>retry-switch</code> can move to another provider — <strong>never</strong> from local to cloud. Routing and fallback events are logged, value-free, to the <em>Alpaquitay AI</em> output channel, and the <strong>Show Provider Metrics</strong> command (<code>Ctrl+Shift+P</code>) dumps calls, latency and token totals.</p>
 <h2 id="the-privacy-boundary">The privacy boundary</h2>
 <p>When a request goes to a cloud provider, it first passes the <strong>privacy boundary</strong> (<code>PrivacyBoundaryProvider</code>):</p>
 <ol>
@@ -418,14 +427,14 @@ ollama pull qwen4:35b-a3b     # first open Qwen4: MoE ~3B active, 1M context —
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/en/02-providers.md">Suggest an improvement to this page</a>
-  <span>Manual for Alpaquitay AI 3.10.12 · MIT</span>
+  <span>Manual for Alpaquitay AI 3.11.0 · MIT</span>
 </div>
 <nav class="pager" aria-label="Chapters">
 <a class="prev" href="../installation/"><span>Previous</span>Installation and first steps</a>
 <a class="next" href="../harness/"><span>Next</span>How the harness thinks</a>
 </nav>
 </article>
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#the-nine-providers">The nine providers</a></li><li class="l2"><a href="#how-auto-mode-chooses">How auto mode chooses</a></li><li class="l2"><a href="#connecting-a-local-model">Connecting a local model</a></li><li class="l3"><a href="#ollama">Ollama</a></li><li class="l3"><a href="#lm-studio">LM Studio</a></li><li class="l3"><a href="#small-models">Small models</a></li><li class="l2"><a href="#connecting-anthropic-or-openai">Connecting Anthropic or OpenAI</a></li><li class="l3"><a href="#connecting-qwen-alibaba-cloud-model-studio">Connecting Qwen (Alibaba Cloud Model Studio)</a></li><li class="l3"><a href="#connecting-gemini-google-ai-studio">Connecting Gemini (Google AI Studio)</a></li><li class="l3"><a href="#connecting-kimi-moonshot-ai-and-z-ai-zhipu-glm">Connecting Kimi (Moonshot AI) and Z.ai / Zhipu GLM</a></li><li class="l2"><a href="#the-privacy-boundary">The privacy boundary</a></li><li class="l2"><a href="#telemetry">Telemetry</a></li><li class="l2"><a href="#global-model-settings">Global model settings</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#the-nine-providers">The nine providers</a></li><li class="l2"><a href="#how-auto-mode-chooses">How auto mode chooses</a></li><li class="l2"><a href="#connecting-a-local-model">Connecting a local model</a></li><li class="l3"><a href="#ollama">Ollama</a></li><li class="l3"><a href="#lm-studio">LM Studio</a></li><li class="l3"><a href="#small-models">Small models</a></li><li class="l2"><a href="#connecting-anthropic-or-openai">Connecting Anthropic or OpenAI</a></li><li class="l3"><a href="#connecting-qwen-alibaba-cloud-model-studio">Connecting Qwen (Alibaba Cloud Model Studio)</a></li><li class="l3"><a href="#connecting-gemini-google-ai-studio">Connecting Gemini (Google AI Studio)</a></li><li class="l3"><a href="#connecting-kimi-moonshot-ai-and-z-ai-zhipu-glm">Connecting Kimi (Moonshot AI) and Z.ai / Zhipu GLM</a></li><li class="l3"><a href="#task-routing-and-fallback">Task routing and fallback</a></li><li class="l2"><a href="#the-privacy-boundary">The privacy boundary</a></li><li class="l2"><a href="#telemetry">Telemetry</a></li><li class="l2"><a href="#global-model-settings">Global model settings</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>

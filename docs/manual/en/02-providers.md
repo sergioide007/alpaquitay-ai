@@ -148,6 +148,18 @@ Both speak the **OpenAI-compatible** Chat Completions API, so they behave like t
 | Kimi | `kimi-k3.1-pro` (default), `kimi-k3.1-pro-highspeed`, `kimi-k3` | 1M context; base URL `https://api.moonshot.ai/v1` |
 | Z.ai GLM | `glm-5.4` (default), `glm-5.3-flash`, `glm-5v-turbo` (vision) | 1M context / 128k output for GLM-5.4; Coding Plan users set `alpaquitay-ai.zhipu.baseUrl` to `https://api.z.ai/api/coding/paas/v4` |
 
+### Task routing and fallback
+
+With `alpaquitay-ai.routing.enabled` (**Settings → Task Routing**), Alpaquitay chooses the model per task instead of pinning one provider:
+
+- **explore** — search, reading, summaries: prefers local, fast, non-reasoning models.
+- **code** — edits, diffs, tests, tool calls: balanced cost/quality/latency.
+- **architect** — design, multi-file refactors, long context: reasoning models with wide output.
+
+Selection is deterministic and privacy-first: local-only mode never routes to the cloud, deprecated models are skipped unless you pin them, and a sticky-provider bonus keeps prompt-cache prefixes warm within a phase. Per-profile pins (`routing.exploreModel` / `codeModel` / `architectModel`) accept `provider:model` or a bare model id.
+
+`alpaquitay-ai.routing.fallback` handles transient errors (429/5xx/timeouts): `retry` re-runs with exponential backoff + jitter on the same provider; `retry-switch` can move to another provider — **never** from local to cloud. Routing and fallback events are logged, value-free, to the *Alpaquitay AI* output channel, and the **Show Provider Metrics** command (`Ctrl+Shift+P`) dumps calls, latency and token totals.
+
 ## The privacy boundary
 
 When a request goes to a cloud provider, it first passes the **privacy boundary** (`PrivacyBoundaryProvider`):

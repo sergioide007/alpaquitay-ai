@@ -2,7 +2,7 @@
   "name": "alpaquitay-ai",
   "displayName": "Alpaquitay AI",
   "description": "AI software development harness for VS Code: plan from specs, orchestrate coding agents, review diffs, enforce SDLC quality gates, and build privately with local AI.",
-  "version": "3.10.12",
+  "version": "3.11.0",
   "publisher": "alpaquitay-ai",
   "icon": "resources/icon.png",
   "galleryBanner": {
@@ -229,6 +229,41 @@
           "type": "string",
           "default": "https://api.z.ai/api/paas/v4",
           "description": "Base URL compatible con OpenAI de Z.ai. Coding Plan: https://api.z.ai/api/coding/paas/v4"
+        },
+        "alpaquitay-ai.routing.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enrutado inteligente por tarea: elige el modelo según el perfil (explore/code/architect) usando catálogo, capacidades y métricas recientes"
+        },
+        "alpaquitay-ai.routing.fallback": {
+          "type": "string",
+          "default": "retry",
+          "enum": [
+            "off",
+            "retry",
+            "retry-switch"
+          ],
+          "enumDescriptions": [
+            "Sin reintentos ni fallback",
+            "Reintenta errores transitorios (429/5xx/timeout) en el mismo proveedor con backoff",
+            "Reintenta y, si persiste, cambia a otro proveedor sin cruzar la frontera de privacidad"
+          ],
+          "description": "Política de resiliencia ante errores transitorios de proveedores"
+        },
+        "alpaquitay-ai.routing.exploreModel": {
+          "type": "string",
+          "default": "",
+          "description": "Pin de modelo para tareas explore (búsqueda/lectura). Formato 'provider:model' o id de modelo; vacío = automático"
+        },
+        "alpaquitay-ai.routing.codeModel": {
+          "type": "string",
+          "default": "",
+          "description": "Pin de modelo para tareas code (edición/tests/tool calling). Formato 'provider:model' o id de modelo; vacío = automático"
+        },
+        "alpaquitay-ai.routing.architectModel": {
+          "type": "string",
+          "default": "",
+          "description": "Pin de modelo para tareas architect (diseño/refactors/contexto largo). Formato 'provider:model' o id de modelo; vacío = automático"
         },
         "alpaquitay-ai.ollama.endpoint": {
           "type": "string",

@@ -63,6 +63,14 @@ export class AlpaquitayConfig {
     };
   }
 
+  // ── Task routing (intelligent per-task model selection + resilient fallback) ──
+  get routingEnabled(): boolean { return this.cfg.get<boolean>('routing.enabled', false); }
+  get routingFallback(): 'off' | 'retry' | 'retry-switch' { return this.cfg.get<'off' | 'retry' | 'retry-switch'>('routing.fallback', 'retry'); }
+  /** Optional per-profile model pins, "provider:model" or a bare model id. Empty = automatic. */
+  get routingExploreModel(): string { return this.cfg.get<string>('routing.exploreModel', ''); }
+  get routingCodeModel(): string { return this.cfg.get<string>('routing.codeModel', ''); }
+  get routingArchitectModel(): string { return this.cfg.get<string>('routing.architectModel', ''); }
+
   // ── Skill execution ───────────────────────────────────────────────────────
   get skillMaxParallel(): number { return this.cfg.get<number>('skill.maxParallel', 3); }
 

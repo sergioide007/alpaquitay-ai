@@ -475,6 +475,18 @@ Both speak the OpenAI-compatible Chat Completions API (`max_tokens`, Bearer auth
 | Kimi | `kimi-k3.1-pro` (**default**), `kimi-k3.1-pro-highspeed`, `kimi-k3` | 1M context; `https://api.moonshot.ai/v1` |
 | Z.ai GLM | `glm-5.4` (**default**, 1M ctx / 128k out), `glm-5.3-flash`, `glm-5v-turbo` (vision) | Coding Plan: set `alpaquitay-ai.zhipu.baseUrl` to `https://api.z.ai/api/coding/paas/v4` |
 
+### Task routing and resilient fallback
+
+With `alpaquitay-ai.routing.enabled` (Settings → **Task Routing**), Alpaquitay picks the model per task instead of using one provider for everything:
+
+- **explore** — search/read/summarize: prefers local, fast, non-reasoning models.
+- **code** — edits, diffs, tests, tool calls: balanced cost/quality/latency.
+- **architect** — design, multi-file refactors, long context: reasoning models with wide output budgets.
+
+The selector (`selectModelForTask`) is pure and testable: it applies hard filters first (privacy mode, vision/context/output floors, deprecated models excluded unless pinned manually), then scores candidates using catalog capabilities plus live `ProviderMetrics` health (recent error rate and latency). A sticky-provider bonus keeps consecutive calls on the same provider so prompt-cache prefixes stay warm. Per-profile pins (`routing.exploreModel` / `codeModel` / `architectModel`, `provider:model` or bare id) override automatic choice.
+
+`alpaquitay-ai.routing.fallback` controls transient-error handling: `retry` re-runs the call with exponential backoff + jitter on 429/5xx/timeouts; `retry-switch` additionally falls back to another registered provider — never crossing the privacy boundary (a local provider never falls back to cloud). Route and fallback events are logged, value-free, to the *Alpaquitay AI* output channel; `Alpaquitay AI: Show Provider Metrics` dumps the same counters for cost/latency comparisons.
+
 ---
 
 ## Skills

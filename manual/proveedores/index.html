@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Índice del manual">
-  <p class="side-title">Manual de uso <span class="ver">v3.10.12</span></p>
+  <p class="side-title">Manual de uso <span class="ver">v3.11.0</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Inicio</a></li>
 <li><a href="../instalacion/"><span class="n">01</span>Instalación y primeros pasos</a></li>
@@ -359,6 +359,15 @@ ollama pull qwen4:35b-a3b     # primer Qwen4 abierto: MoE ~3B activos, 1M de con
 </tr>
 </tbody>
 </table></div>
+<h3 id="enrutado-por-tarea-y-fallback">Enrutado por tarea y fallback</h3>
+<p>Con <code>alpaquitay-ai.routing.enabled</code> (<strong>Settings → Task Routing</strong>), Alpaquitay elige el modelo según la tarea en lugar de fijar un solo proveedor:</p>
+<ul>
+<li><strong>explore</strong> — búsquedas, lectura, resúmenes: prefiere modelos locales, rápidos y sin razonamiento.</li>
+<li><strong>code</strong> — ediciones, diffs, tests, llamadas a herramientas: equilibrio coste/calidad/latencia.</li>
+<li><strong>architect</strong> — diseño, refactors multi-archivo, contexto largo: modelos con razonamiento y salida amplia.</li>
+</ul>
+<p>La selección es determinista y prioriza la privacidad: el modo solo-local nunca enruta a la nube, los modelos deprecados se descartan salvo que los fijes, y un bono de estabilidad mantiene el mismo proveedor dentro de una fase para no romper la caché de prefijo. Los pins por perfil (<code>routing.exploreModel</code> / <code>codeModel</code> / <code>architectModel</code>) aceptan <code>provider:model</code> o un id de modelo.</p>
+<p><code>alpaquitay-ai.routing.fallback</code> gestiona errores transitorios (429/5xx/timeouts): <code>retry</code> reintenta con backoff exponencial + jitter en el mismo proveedor; <code>retry-switch</code> puede cambiar de proveedor — <strong>nunca</strong> de local a nube. Los eventos de enrutado y fallback se registran sin valores en el canal <em>Alpaquitay AI</em>, y el comando <strong>Show Provider Metrics</strong> (<code>Ctrl+Shift+P</code>) muestra llamadas, latencia y totales de tokens.</p>
 <h2 id="el-limite-de-privacidad">El límite de privacidad</h2>
 <p>Cuando la petición va a un proveedor en la nube, pasa antes por el <strong>límite de privacidad</strong> (<code>PrivacyBoundaryProvider</code>):</p>
 <ol>
@@ -418,14 +427,14 @@ ollama pull qwen4:35b-a3b     # primer Qwen4 abierto: MoE ~3B activos, 1M de con
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/es/02-proveedores.md">Proponer una mejora a esta página</a>
-  <span>Manual para Alpaquitay AI 3.10.12 · MIT</span>
+  <span>Manual para Alpaquitay AI 3.11.0 · MIT</span>
 </div>
 <nav class="pager" aria-label="Capítulos">
 <a class="prev" href="../instalacion/"><span>Anterior</span>Instalación y primeros pasos</a>
 <a class="next" href="../arnes/"><span>Siguiente</span>Cómo piensa el arnés</a>
 </nav>
 </article>
-<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#los-nueve-proveedores">Los nueve proveedores</a></li><li class="l2"><a href="#como-elige-el-modo-auto">Cómo elige el modo auto</a></li><li class="l2"><a href="#conectar-un-modelo-local">Conectar un modelo local</a></li><li class="l3"><a href="#ollama">Ollama</a></li><li class="l3"><a href="#lm-studio">LM Studio</a></li><li class="l3"><a href="#modelos-pequenos">Modelos pequeños</a></li><li class="l2"><a href="#conectar-anthropic-u-openai">Conectar Anthropic u OpenAI</a></li><li class="l3"><a href="#conectar-qwen-alibaba-cloud-model-studio">Conectar Qwen (Alibaba Cloud Model Studio)</a></li><li class="l3"><a href="#conectar-gemini-google-ai-studio">Conectar Gemini (Google AI Studio)</a></li><li class="l3"><a href="#conectar-kimi-moonshot-ai-y-z-ai-zhipu-glm">Conectar Kimi (Moonshot AI) y Z.ai / Zhipu GLM</a></li><li class="l2"><a href="#el-limite-de-privacidad">El límite de privacidad</a></li><li class="l2"><a href="#telemetria">Telemetría</a></li><li class="l2"><a href="#ajustes-globales-del-modelo">Ajustes globales del modelo</a></li></ul></nav>
+<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#los-nueve-proveedores">Los nueve proveedores</a></li><li class="l2"><a href="#como-elige-el-modo-auto">Cómo elige el modo auto</a></li><li class="l2"><a href="#conectar-un-modelo-local">Conectar un modelo local</a></li><li class="l3"><a href="#ollama">Ollama</a></li><li class="l3"><a href="#lm-studio">LM Studio</a></li><li class="l3"><a href="#modelos-pequenos">Modelos pequeños</a></li><li class="l2"><a href="#conectar-anthropic-u-openai">Conectar Anthropic u OpenAI</a></li><li class="l3"><a href="#conectar-qwen-alibaba-cloud-model-studio">Conectar Qwen (Alibaba Cloud Model Studio)</a></li><li class="l3"><a href="#conectar-gemini-google-ai-studio">Conectar Gemini (Google AI Studio)</a></li><li class="l3"><a href="#conectar-kimi-moonshot-ai-y-z-ai-zhipu-glm">Conectar Kimi (Moonshot AI) y Z.ai / Zhipu GLM</a></li><li class="l3"><a href="#enrutado-por-tarea-y-fallback">Enrutado por tarea y fallback</a></li><li class="l2"><a href="#el-limite-de-privacidad">El límite de privacidad</a></li><li class="l2"><a href="#telemetria">Telemetría</a></li><li class="l2"><a href="#ajustes-globales-del-modelo">Ajustes globales del modelo</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>
