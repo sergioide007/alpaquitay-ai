@@ -1,5 +1,5 @@
 import { AIProvider, Message, AIResponse, ChatOptions } from '../core/interfaces';
-import { anthropicAcceptsSampling, anthropicThinksByDefault, outputBudget } from './modelCapabilities';
+import { resolveCapabilities } from './modelCapabilities';
 
 interface AnthropicResponse {
   content?: Array<{ type: string; text?: string }>;
@@ -7,6 +7,36 @@ interface AnthropicResponse {
   stop_reason?: string;
   stop_details?: { category?: string | null; explanation?: string } | null;
   usage?: { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
+}
+
+/**
+ * Pure request-body builder for the Anthropic Messages API. Exported so contract tests can
+ * assert exactly which fields are sent without a network.
+ *
+ * Claude 5.x / Fable think by default and the thinking counts against `max_tokens`: leave room
+ * for the answer. Opus 4.7+ and the 5.x family reject sampling parameters with a 400; only older
+ * models get `temperature`.
+ */
+export function buildAnthropicBody(
+  model: string,
+  messages: Message[],
+  options: ChatOptions = {}
+): Record<string, unknown> {
+  // options.systemPrompt used to be dropped here: every caller that passes it (chat, investigation, documents) lost its context.
+  const system = options.systemPrompt ?? messages.find(m => m.role === 'system')?.content;
+  const userMessages = messages.filter(m => m.role !== 'system');
+  const caps = resolveCapabilities('anthropic', model);
+
+  const body: Record<string, unknown> = {
+    model,
+    max_tokens: Math.max(options.maxTokens ?? 4096, caps.minOutputTokens),
+    messages: userMessages.map(m => ({ role: m.role, content: m.content }))
+  };
+  // Stable prefix -> prompt cache: repeated calls with the same system prompt bill the cached part at a fraction.
+  if (system) { body.system = [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }]; }
+  // Opus 4.7+ and the 5.x family reject sampling parameters with a 400; only older models get temperature.
+  if (options.temperature !== undefined && caps.sampling) { body.temperature = options.temperature; }
+  return body;
 }
 
 export class AnthropicProvider implements AIProvider {
@@ -26,21 +56,6 @@ export class AnthropicProvider implements AIProvider {
   }
 
   async chat(messages: Message[], options: ChatOptions = {}): Promise<AIResponse> {
-    // options.systemPrompt used to be dropped here: every caller that passes it (chat, investigation, documents) lost its context.
-    const system = options.systemPrompt ?? messages.find(m => m.role === 'system')?.content;
-    const userMessages = messages.filter(m => m.role !== 'system');
-
-    // Claude 5.x / Fable think by default and the thinking counts against max_tokens: leave room for the answer.
-    const body: Record<string, unknown> = {
-      model: this.model,
-      max_tokens: outputBudget(options.maxTokens ?? 4096, anthropicThinksByDefault(this.model)),
-      messages: userMessages.map(m => ({ role: m.role, content: m.content }))
-    };
-    // Stable prefix -> prompt cache: repeated calls with the same system prompt bill the cached part at a fraction.
-    if (system) { body.system = [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }]; }
-    // Opus 4.7+ and the 5.x family reject sampling parameters with a 400; only older models get temperature.
-    if (options.temperature !== undefined && anthropicAcceptsSampling(this.model)) { body.temperature = options.temperature; }
-
     const response = await fetch(`${this.baseUrl}/messages`, {
       method: 'POST',
       headers: {
@@ -48,7 +63,7 @@ export class AnthropicProvider implements AIProvider {
         'anthropic-version': '2023-06-01',
         'content-type': 'application/json'
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(buildAnthropicBody(this.model, messages, options)),
       signal: AbortSignal.timeout(this.timeout)
     });
 

@@ -111,6 +111,17 @@ and Apache-2.0 has no use restrictions and includes a patent grant. The practica
 Webview on this machine lies between 1.26 GB (loads) and 1.43 GB (does not). The `q4f16` file needs WebGPU with `shader-f16`;
 without it the extension refuses before downloading, with the reason.
 
+**Newer Qwen releases (checked 2026-12-09) do not change the default:**
+
+- **Qwen4-35B-A3B** (first open Qwen4, Apache-2.0, ~57B params MoE / ~3.8B active, 1M context) is far above the ≈1.3 GB
+  onnxruntime-web limit — it cannot run in this engine. It does run well through Ollama (`ollama pull qwen4:35b-a3b`,
+  ~36 GB download, needs roughly 48 GB of unified memory/VRAM) or LM Studio, both already supported providers.
+- **Qwen3.5-0.8B / 2B** have ONNX exports (`onnx-community/Qwen3.5-*-ONNX-OPT`), but they are `qwen3_5`
+  multimodal (`ForConditionalGeneration`) models published in the onnxruntime-genai layout (separate decoder / embeddings /
+  vision-encoder graphs), not the single-graph transformers.js format this engine consumes — and even the 2B q4f16 set is
+  ≈1.6 GB with the vision tower, above the measured limit. The same weights are a better fit for Ollama
+  (`ollama pull qwen3.5:2b` / `qwen3.5:0.8b`), which handles the architecture natively.
+
 Two prompt findings, now in `GenerateSpecLocal.ts`. With rules alone, the model wrote one giant epic (34 tasks, cut off by the
 token limit); a short example fixes the grouping. And with an English example, a Spanish request got English tasks, so the
 extension now detects the request language and gives the example and the instruction in that language. Numbered epic headings

@@ -1,4 +1,4 @@
-export type ProviderType = 'anthropic' | 'openai' | 'ollama' | 'lmstudio' | 'local-wasm';
+export type ProviderType = 'anthropic' | 'openai' | 'qwen' | 'gemini' | 'kimi' | 'zhipu' | 'ollama' | 'lmstudio' | 'local-wasm';
 
 export interface Message {
   role: 'system' | 'user' | 'assistant';
@@ -21,9 +21,16 @@ export interface AIProvider {
   complete(prompt: string, options?: ChatOptions): Promise<string>;
 }
 
+/** Task profile for intelligent model routing (see src/routing/TaskRouter.ts). */
+export type TaskProfile = 'explore' | 'code' | 'architect';
+
 export interface ChatOptions {
   maxTokens?: number;
   temperature?: number;
+  /** Reasoning effort for models that expose it (OpenAI: low | medium | high | xhigh | max). Ignored elsewhere. */
+  reasoningEffort?: string;
+  /** Routing profile for this call; auto-classified from the last user message when absent. */
+  taskProfile?: TaskProfile;
   systemPrompt?: string;
   onProgress?: (stage: string, percentage: number) => void;
 }
@@ -146,6 +153,8 @@ export interface ModelOption {
   provider: ProviderType;
   isLocal: boolean;
   active?: boolean;
+  /** Privacy/retention note from the catalog (e.g. Fable 5.2 retention, Argon deprecation). */
+  note?: string;
 }
 
 // ── Webview ↔ Extension messages ─────────────────────────────────────────────

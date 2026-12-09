@@ -48,6 +48,9 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     t.panel._memory.set('config', 'dod-blockers:SPEC-001', JSON.stringify(['contrato platform sin verificar — corre `onboard` primero']), { tags: ['dod'] });
     await t.panel._handleResolveGate('SPEC-001');
     await settle();
+    // Regression: the gate awaits the background spec.md write, so by the time it returns
+    // (chat-done already posted) the persisted checkbox must be on disk — no polling needed.
+    expect(fs.readFileSync(path.join(t.root, 'spec.md'), 'utf-8')).toContain('- [x] Crear la clase Foo');
 
     expect(t.commands).toEqual(['mvn -q package', 'mvn test']);
     expect(t.panel._memory.get('config', 'dod-blockers:SPEC-001')).toBeUndefined();
@@ -58,7 +61,6 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(evidence.tests).toMatchObject({ status: 'passed', command: 'mvn test' });
     const task = (await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-001');
     expect(task.status).toBe('done');
-    expect(fs.readFileSync(path.join(t.root, 'spec.md'), 'utf-8')).toContain('- [x] Crear la clase Foo');
     expect(t.posts.some(p => p.type === 'task-work-done' && p.taskId === 'SPEC-001')).toBe(true);
     expect(chat(t.posts)).toContain('SPEC-001 verificada');
     expect(t.posts[t.posts.length - 1].type).toBe('chat-done');
@@ -91,7 +93,7 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     healthy = true;
     await t.panel._handleResolveGate('SPEC-001');
     await settle();
-    expect((await t.panel.specManager.load()).tasks[0].status).toBe('done');
+    expect((await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-001')?.status).toBe('done');
     const lastWork = [...t.posts].reverse().find(p => String(p.type).startsWith('task-work-'));
     expect(lastWork.type).toBe('task-work-done');        // the webview drops the stale "DoD blocked" state
   });

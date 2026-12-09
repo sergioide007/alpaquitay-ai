@@ -2,7 +2,7 @@
   "name": "alpaquitay-ai",
   "displayName": "Alpaquitay AI",
   "description": "AI software development harness for VS Code: plan from specs, orchestrate coding agents, review diffs, enforce SDLC quality gates, and build privately with local AI.",
-  "version": "3.10.10",
+  "version": "3.11.0",
   "publisher": "alpaquitay-ai",
   "icon": "resources/icon.png",
   "galleryBanner": {
@@ -107,6 +107,12 @@
         "icon": "$(pass-filled)"
       },
       {
+        "command": "alpaquitay-ai.providerMetrics",
+        "title": "Show Provider Metrics",
+        "category": "Alpaquitay AI",
+        "icon": "$(graph)"
+      },
+      {
         "command": "alpaquitay-ai.verifyPullRequest",
         "title": "Verify Pull Request",
         "category": "Alpaquitay AI",
@@ -141,6 +147,10 @@
             "auto",
             "anthropic",
             "openai",
+            "qwen",
+            "gemini",
+            "kimi",
+            "zhipu",
             "ollama",
             "lmstudio",
             "local-wasm"
@@ -149,6 +159,10 @@
             "Auto: prefiere modelos locales por privacidad",
             "Anthropic Claude",
             "OpenAI GPT",
+            "Alibaba Qwen (Model Studio)",
+            "Google Gemini (AI Studio)",
+            "Moonshot Kimi",
+            "Z.ai / Zhipu GLM",
             "Ollama (local, privado)",
             "LM Studio (local, privado)",
             "Modelo local (WebGPU/Wasm, 100% en tu equipo)"
@@ -157,13 +171,99 @@
         },
         "alpaquitay-ai.anthropic.model": {
           "type": "string",
-          "default": "claude-opus-5-5",
+          "default": "claude-sonnet-5-5",
           "description": "Modelo de Anthropic a usar"
         },
         "alpaquitay-ai.openai.model": {
           "type": "string",
-          "default": "gpt-6.1-sol",
+          "default": "gpt-6.2-sol",
           "description": "Modelo de OpenAI a usar"
+        },
+        "alpaquitay-ai.openai.reasoningEffort": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "description": "Esfuerzo de razonamiento para modelos OpenAI con reasoning (opcional; vacío = default del modelo)"
+        },
+        "alpaquitay-ai.qwen.model": {
+          "type": "string",
+          "default": "qwen3.8-flash",
+          "description": "Modelo de Alibaba Cloud Model Studio a usar (qwen3.8-flash, qwen3.7-plus, qwen4-max, ...)"
+        },
+        "alpaquitay-ai.qwen.baseUrl": {
+          "type": "string",
+          "default": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+          "description": "Base URL compatible con OpenAI de Alibaba Cloud Model Studio. Beijing: https://dashscope.aliyuncs.com/compatible-mode/v1"
+        },
+        "alpaquitay-ai.gemini.model": {
+          "type": "string",
+          "default": "gemini-4-carbon",
+          "description": "Modelo de Google Gemini a usar (gemini-4-carbon, gemini-4-neon, gemini-4-hydrogen, ...)"
+        },
+        "alpaquitay-ai.gemini.baseUrl": {
+          "type": "string",
+          "default": "https://generativelanguage.googleapis.com/v1beta",
+          "description": "Base URL de la API nativa de Gemini (AI Studio)"
+        },
+        "alpaquitay-ai.kimi.model": {
+          "type": "string",
+          "default": "kimi-k3.1-pro",
+          "description": "Modelo de Moonshot Kimi a usar (kimi-k3.1-pro, kimi-k3.1-pro-highspeed, kimi-k3, ...)"
+        },
+        "alpaquitay-ai.kimi.baseUrl": {
+          "type": "string",
+          "default": "https://api.moonshot.ai/v1",
+          "description": "Base URL compatible con OpenAI de Moonshot AI"
+        },
+        "alpaquitay-ai.zhipu.model": {
+          "type": "string",
+          "default": "glm-5.4",
+          "description": "Modelo de Z.ai / Zhipu GLM a usar (glm-5.4, glm-5.3-flash, glm-5v-turbo, ...)"
+        },
+        "alpaquitay-ai.zhipu.baseUrl": {
+          "type": "string",
+          "default": "https://api.z.ai/api/paas/v4",
+          "description": "Base URL compatible con OpenAI de Z.ai. Coding Plan: https://api.z.ai/api/coding/paas/v4"
+        },
+        "alpaquitay-ai.routing.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enrutado inteligente por tarea: elige el modelo según el perfil (explore/code/architect) usando catálogo, capacidades y métricas recientes"
+        },
+        "alpaquitay-ai.routing.fallback": {
+          "type": "string",
+          "default": "retry",
+          "enum": [
+            "off",
+            "retry",
+            "retry-switch"
+          ],
+          "enumDescriptions": [
+            "Sin reintentos ni fallback",
+            "Reintenta errores transitorios (429/5xx/timeout) en el mismo proveedor con backoff",
+            "Reintenta y, si persiste, cambia a otro proveedor sin cruzar la frontera de privacidad"
+          ],
+          "description": "Política de resiliencia ante errores transitorios de proveedores"
+        },
+        "alpaquitay-ai.routing.exploreModel": {
+          "type": "string",
+          "default": "",
+          "description": "Pin de modelo para tareas explore (búsqueda/lectura). Formato 'provider:model' o id de modelo; vacío = automático"
+        },
+        "alpaquitay-ai.routing.codeModel": {
+          "type": "string",
+          "default": "",
+          "description": "Pin de modelo para tareas code (edición/tests/tool calling). Formato 'provider:model' o id de modelo; vacío = automático"
+        },
+        "alpaquitay-ai.routing.architectModel": {
+          "type": "string",
+          "default": "",
+          "description": "Pin de modelo para tareas architect (diseño/refactors/contexto largo). Formato 'provider:model' o id de modelo; vacío = automático"
         },
         "alpaquitay-ai.ollama.endpoint": {
           "type": "string",

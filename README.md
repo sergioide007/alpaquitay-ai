@@ -226,12 +226,13 @@ ovsx install alpaquitay-ai.alpaquitay-ai
 # Ollama — auto-detected at http://localhost:11434
 ollama pull codellama
 # Other options: llama3, mistral, qwen2.5-coder, deepseek-coder
+# New Qwen releases: ollama pull qwen3.5:2b · ollama pull qwen4:35b-a3b (needs ~48 GB RAM/VRAM)
 
 # LM Studio — auto-detected at http://localhost:1234
 # Load any GGUF model inside LM Studio, then start the local server
 ```
 
-**Cloud (Anthropic / OpenAI):**
+**Cloud (Anthropic / OpenAI / Qwen):**
 
 Open the command menu with `Ctrl+Shift+A` → select **Configure AI Provider** → enter your API key.
 Keys are stored in the OS keychain via VS Code SecretStorage — never in plaintext, never in settings files.
@@ -411,30 +412,80 @@ The canvas infers the real system from manifests, Docker Compose and `spec.md`, 
 | Alpaquitay AI · Qwen 2.5 (on-device) | Local | 100% on-device (signed model download on first use) | Free | Choose it in **Settings → AI Provider** or enable `alpaquitay-ai.localEngine.enabled` |
 | Anthropic Claude | Cloud | Direct API | API pricing | API key in keychain |
 | OpenAI GPT | Cloud | Direct API | API pricing | API key in keychain |
+| Alibaba Qwen | Cloud | Direct API | API pricing | API key in keychain (OpenAI-compatible endpoint) |
+| Google Gemini | Cloud | Direct API | API pricing | API key in keychain (native `generateContent` API) |
+| Moonshot Kimi | Cloud | Direct API | API pricing | API key in keychain (OpenAI-compatible endpoint) |
+| Z.ai / Zhipu GLM | Cloud | Direct API | API pricing | API key in keychain (OpenAI-compatible; Coding Plan URL supported) |
 
 ### Anthropic Models
 
-Checked against Anthropic's model documentation on 2026-11-15. Prices are per million input / output tokens.
+Checked against Anthropic's model documentation on 2026-12-09. Prices are per million input / output tokens.
 
 | Model | ID | Context | Max output | Price | Best for |
 |---|---|---|---|---|---|
-| Claude Opus 5.5 | `claude-opus-5-5` | 1M | 128k | $4 / $20 | **Default.** Complex architecture, multi-file tasks, reviews |
-| Claude Sonnet 5.5 | `claude-sonnet-5-5` | 1M | 128k | $2 / $10 | Everyday coding at half the price of Opus |
+| Claude Sonnet 5.5 | `claude-sonnet-5-5` | 1M | 128k | $2 / $10 | **Default.** Balanced everyday coding |
+| Claude Opus 5.5 | `claude-opus-5-5` | 1M | 128k | $4 / $20 | Complex architecture, multi-file tasks, reviews |
 | Claude Haiku 5.5 | `claude-haiku-5-5` | 1M | 128k | $0.10 / $0.50 | Fast, high-volume, simple tasks |
-| Claude Fable 5.2 | `claude-fable-5-2` | 1M | 128k | $8 / $40 | The most demanding reasoning (needs 30-day data retention on your account) |
+| Claude Fable 5.2 | `claude-fable-5-2` | 1M | 128k | $8 / $40 | The most demanding reasoning — retains prompts/outputs 30 days unless the account has ZDR/EFS (Settings shows a note when selected) |
 
 ### OpenAI Models
 
-Checked against developers.openai.com on 2026-11-15. All four are reasoning models.
+Checked against developers.openai.com on 2026-12-09. All are reasoning models.
 
 | Model | ID | Context | Max output | Price | Best for |
 |---|---|---|---|---|---|
-| GPT-6.1 Sol | `gpt-6.1-sol` | 1.05M | 128k | $2 / $10 | **Default.** OpenAI's balance of intelligence and cost |
-| GPT-6 Astra | `gpt-6-astra` | 1.05M | 128k | $10 / $50 | OpenAI's most capable model |
+| GPT-6.2 Sol | `gpt-6.2-sol` | 1.05M | 128k | $2 / $10 | **Default.** Recommended balance of intelligence and cost |
+| GPT-6.2 Astra | `gpt-6.2-astra` | 1.05M | 128k | $8 / $40 | OpenAI's frontier flagship |
+| GPT-6.1 Sol | `gpt-6.1-sol` | 1.05M | 128k | $2 / $10 | Previous balanced generation |
+| GPT-6 Astra | `gpt-6-astra` | 1.05M | 128k | $10 / $50 | Previous flagship |
 | GPT-6.1 Terra | `gpt-6.1-terra` | 1.05M | 128k | $1 / $5 | Fast and efficient; writing and revising text |
 | GPT-6 Luna | `gpt-6-luna` | 1.05M | 128k | $0.10 / $0.50 | Cost-sensitive, high-volume work |
 
-Any other model ID your account can use works too: type it in `alpaquitay-ai.anthropic.model` or `alpaquitay-ai.openai.model`. Alpaquitay sends sampling parameters (`temperature`) only to models that accept them, and leaves room for reasoning tokens on models that think before answering.
+Any other model ID your account can use works too: type it in `alpaquitay-ai.anthropic.model` or `alpaquitay-ai.openai.model`. Alpaquitay sends sampling parameters (`temperature`) only to models that accept them, leaves room for reasoning tokens on models that think before answering, and supports `reasoning_effort` (`low`/`medium`/`high`/`xhigh`/`max`) on OpenAI reasoning models via `alpaquitay-ai.openai.reasoningEffort`.
+
+### Qwen Models (Alibaba Cloud Model Studio)
+
+Checked against the provider's model list on 2026-12-09. All have a 1M-token context and up to 131,072 output tokens. Prices are per million input / output tokens.
+
+| Model | ID | Price | Best for |
+|---|---|---|---|
+| Qwen3.8 Flash | `qwen3.8-flash` | $0.113 / $0.382 | **Default.** Fast, cheap, multimodal (released December 2026) |
+| Qwen3.7 Plus | `qwen3.7-plus` | $0.276 / $1.101 | Stronger agentic coding and tool use |
+| Qwen4 Max | `qwen4-max` | $1.413 / $4.24 | Flagship, most capable |
+
+The endpoint is OpenAI-compatible: `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` (international/Singapore scope). For Beijing use `https://dashscope.aliyuncs.com/compatible-mode/v1` — API keys are region-scoped. Any other model ID works via `alpaquitay-ai.qwen.model` and `alpaquitay-ai.qwen.baseUrl`.
+
+### Gemini Models (Google AI Studio)
+
+Checked on 2026-12-09. Gemini uses the **native** `generateContent` API. Gemini 4 models do not accept `temperature`/`topP`/`topK` or explicit `cachedContents` calls (caching is implicit), and `maxOutputTokens` must be ≥ 32,768 because thinking tokens count inside it (Alpaquitay requests 65,536 by default).
+
+| Model | ID | Context | Max output | Price | Best for |
+|---|---|---|---|---|---|
+| Gemini 4 Carbon | `gemini-4-carbon` | 1M | 131k | $2/$10 intro → $4/$20 standard | **Default.** Recommended Gemini 4 |
+| Gemini 4 Neon | `gemini-4-neon` | 1M | 131k | — | Alternate Gemini 4 variant |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen` | 1M | 131k | — | Alternate Gemini 4 variant |
+| Gemini 4 Argon | `gemini-4-argon` | 1M | 131k | — | **Deprecated** — Google redirects it to Carbon on 2026-12-15 |
+
+### Kimi Models (Moonshot AI) and Z.ai / Zhipu GLM
+
+Both speak the OpenAI-compatible Chat Completions API (`max_tokens`, Bearer auth). Checked on 2026-12-09.
+
+| Provider | Models | Notes |
+|---|---|---|
+| Kimi | `kimi-k3.1-pro` (**default**), `kimi-k3.1-pro-highspeed`, `kimi-k3` | 1M context; `https://api.moonshot.ai/v1` |
+| Z.ai GLM | `glm-5.4` (**default**, 1M ctx / 128k out), `glm-5.3-flash`, `glm-5v-turbo` (vision) | Coding Plan: set `alpaquitay-ai.zhipu.baseUrl` to `https://api.z.ai/api/coding/paas/v4` |
+
+### Task routing and resilient fallback
+
+With `alpaquitay-ai.routing.enabled` (Settings → **Task Routing**), Alpaquitay picks the model per task instead of using one provider for everything:
+
+- **explore** — search/read/summarize: prefers local, fast, non-reasoning models.
+- **code** — edits, diffs, tests, tool calls: balanced cost/quality/latency.
+- **architect** — design, multi-file refactors, long context: reasoning models with wide output budgets.
+
+The selector (`selectModelForTask`) is pure and testable: it applies hard filters first (privacy mode, vision/context/output floors, deprecated models excluded unless pinned manually), then scores candidates using catalog capabilities plus live `ProviderMetrics` health (recent error rate and latency). A sticky-provider bonus keeps consecutive calls on the same provider so prompt-cache prefixes stay warm. Per-profile pins (`routing.exploreModel` / `codeModel` / `architectModel`, `provider:model` or bare id) override automatic choice.
+
+`alpaquitay-ai.routing.fallback` controls transient-error handling: `retry` re-runs the call with exponential backoff + jitter on 429/5xx/timeouts; `retry-switch` additionally falls back to another registered provider — never crossing the privacy boundary (a local provider never falls back to cloud). Route and fallback events are logged, value-free, to the *Alpaquitay AI* output channel; `Alpaquitay AI: Show Provider Metrics` dumps the same counters for cost/latency comparisons.
 
 ---
 
@@ -560,6 +611,8 @@ All settings are configurable in VS Code's settings UI or `settings.json`. Provi
 | `alpaquitay-ai.anthropic.baseUrl` | Anthropic API | Override for proxies or compatible APIs |
 | `alpaquitay-ai.openai.model` | `gpt-6.1-sol` | OpenAI model ID |
 | `alpaquitay-ai.openai.baseUrl` | OpenAI API | Override for Azure OpenAI |
+| `alpaquitay-ai.qwen.model` | `qwen3.8-flash` | Alibaba Cloud Model Studio model ID |
+| `alpaquitay-ai.qwen.baseUrl` | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | OpenAI-compatible endpoint (Beijing: `dashscope.aliyuncs.com`) |
 | `alpaquitay-ai.ollama.endpoint` | `http://localhost:11434` | Ollama server address |
 | `alpaquitay-ai.ollama.model` | `codellama` | Ollama model name |
 | `alpaquitay-ai.lmstudio.endpoint` | `http://localhost:1234` | LM Studio server address |

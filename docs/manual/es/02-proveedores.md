@@ -1,22 +1,26 @@
 ---
 title: Proveedores de IA y privacidad
 nav: Proveedores y privacidad
-description: Cómo conectar Ollama, LM Studio, el motor local con WebGPU, Anthropic u OpenAI en Alpaquitay AI, cómo elige el modo auto y qué protege el límite de privacidad.
+description: Cómo conectar Ollama, LM Studio, el motor local con WebGPU, Anthropic, OpenAI o Alibaba Qwen en Alpaquitay AI, cómo elige el modo auto y qué protege el límite de privacidad.
 ---
 
 # Proveedores de IA y privacidad
 
 Alpaquitay no trae un modelo propio en la nube ni pasa tus datos por un servidor suyo. Tú eliges quién responde: un modelo en tu equipo o una API en la nube a la que la extensión llama directamente.
 
-## Los cinco proveedores
+## Los nueve proveedores
 
 | Proveedor | Dónde corre | Privacidad | Coste | Cómo se activa |
 |---|---|---|---|---|
-| **Ollama** | Tu equipo | Todo en local | Gratis | Instala Ollama y descarga un modelo (`ollama pull <modelo>`). Se detecta en `http://localhost:11434`. |
+| **Ollama** | Tu equipo | Todo en local | Gratis | Instala Ollama y descarga un modelo (`ollama pull <modelo>`). Se detecta en `http://localhost:11434`. Novedades Qwen: `qwen4:35b-a3b`, `qwen3.5:2b`. |
 | **LM Studio** | Tu equipo | Todo en local | Gratis | Carga un modelo en LM Studio y arranca su servidor local. Se detecta en `http://localhost:1234`. |
 | **Alpaquitay AI · Qwen 2.5 (on-device)** | Dentro de VS Code, en tu GPU | Todo en local (descarga inicial del modelo firmado) | Gratis | Actívalo en el selector de proveedor de **Settings**; modelo Qwen2.5-Coder 1.5B. Ver [Motor local](../motor-local/). |
 | **Anthropic Claude** | Nube de Anthropic | Llamada directa, con límite de privacidad | Precio de la API | Clave de API en el llavero del sistema. |
 | **OpenAI** | Nube de OpenAI (o Azure OpenAI) | Llamada directa, con límite de privacidad | Precio de la API | Clave de API en el llavero del sistema. |
+| **Alibaba Qwen** | Alibaba Cloud Model Studio | Llamada directa, con límite de privacidad | Precio de la API | Clave de API en el llavero del sistema. Endpoint compatible con OpenAI. |
+| **Google Gemini** | Google AI Studio | Llamada directa, con límite de privacidad | Precio de la API | Clave de API en el llavero del sistema. API nativa `generateContent`. |
+| **Moonshot Kimi** | Nube de Moonshot AI | Llamada directa, con límite de privacidad | Precio de la API | Clave de API en el llavero del sistema. Endpoint compatible con OpenAI. |
+| **Z.ai / Zhipu GLM** | Nube de Z.ai | Llamada directa, con límite de privacidad | Precio de la API | Clave de API en el llavero del sistema. Endpoint compatible con OpenAI (admite URL del Coding Plan). |
 
 ```video
 title: Configurar un proveedor
@@ -35,8 +39,12 @@ Con `alpaquitay-ai.preferredProvider` en `auto` (el valor por defecto), Alpaquit
 3. Modelo local (solo si lo activaste con `localEngine.enabled`)
 4. Anthropic (solo si guardaste su clave)
 5. OpenAI (solo si guardaste su clave)
+6. Qwen (solo si guardaste su clave)
+7. Gemini (solo si guardaste su clave)
+8. Kimi (solo si guardaste su clave)
+9. Z.ai / Zhipu GLM (solo si guardaste su clave)
 
-Es decir: **local primero**. Si prefieres uno concreto, ponlo en `preferredProvider` (`ollama`, `lmstudio`, `local-wasm`, `anthropic` u `openai`); si ese no está disponible, se vuelve al orden anterior. También puedes cambiar de modelo en cualquier momento con el selector de la cabecera del Hub.
+Es decir: **local primero**. Si prefieres uno concreto, ponlo en `preferredProvider` (`ollama`, `lmstudio`, `local-wasm`, `anthropic`, `openai`, `qwen`, `gemini`, `kimi` o `zhipu`); si ese no está disponible, se vuelve al orden anterior. También puedes cambiar de modelo en cualquier momento con el selector de la cabecera del Hub.
 
 ## Conectar un modelo local
 
@@ -46,9 +54,13 @@ Es decir: **local primero**. Si prefieres uno concreto, ponlo en `preferredProvi
 # Instala Ollama desde https://ollama.com y luego:
 ollama pull qwen2.5-coder
 # Otros que funcionan bien para código: llama3.2, deepseek-coder, codellama
+
+# Novedades Qwen (diciembre de 2026):
+ollama pull qwen3.5:2b        # pequeño, rápido, nueva generación Qwen3.5 (~2B)
+ollama pull qwen4:35b-a3b     # primer Qwen4 abierto: MoE ~3B activos, 1M de contexto — necesita ~36 GB+ de RAM/VRAM
 ```
 
-En **Settings → AI Provider → Ollama** escribe el nombre del modelo (por defecto `codellama`) y, si hace falta, el *endpoint*.
+En **Settings → AI Provider → Ollama** escribe el nombre del modelo (por defecto `codellama`) y, si hace falta, el *endpoint*. `qwen4:35b-a3b` es la opción local más potente pero pesada: planea un equipo con al menos ~48 GB de memoria unificada o una GPU grande, y sube el *Request timeout*.
 
 ### LM Studio
 
@@ -59,7 +71,7 @@ Carga cualquier modelo GGUF en LM Studio y pulsa *Start Server*. Alpaquitay usa 
 
 ### Modelos pequeños
 
-Los modelos de menos de unos 4 000 millones de parámetros (nombres con `1.3b`, `3b`, `mini`, `nano`, `gemma:2b`…) se detectan por su nombre. Para ellos Alpaquitay usa instrucciones más cortas y estrictas, baja la temperatura y limpia los comentarios de relleno que suelen añadir. Aun así, para implementar tareas de varios archivos un modelo de 7B o más da resultados claramente mejores.
+Los modelos de menos de unos 4 000 millones de parámetros (nombres con `1.3b`, `3b`, `mini`, `nano`, `gemma:2b`, `qwen3.5:2b`…) se detectan por su nombre. Para ellos Alpaquitay usa instrucciones más cortas y estrictas, baja la temperatura y limpia los comentarios de relleno que suelen añadir. Aun así, para implementar tareas de varios archivos un modelo de 7B o más da resultados claramente mejores.
 
 ## Conectar Anthropic u OpenAI
 
@@ -67,22 +79,86 @@ Los modelos de menos de unos 4 000 millones de parámetros (nombres con `1.3b`, 
 2. Elige el proveedor y pega tu clave.
 3. Elige el modelo en **Settings**. El selector trae una lista de modelos conocidos, pero los ajustes `alpaquitay-ai.anthropic.model` y `alpaquitay-ai.openai.model` aceptan **cualquier identificador** que tu cuenta tenga disponible.
 
-Modelos del selector (revisados el 15 de noviembre de 2026 en la documentación de cada proveedor; precio por millón de tokens de entrada y salida):
+Modelos del selector (revisados el 9 de diciembre de 2026 en la documentación de cada proveedor; precio por millón de tokens de entrada y salida):
 
 | Proveedor | Modelo | Precio | Para qué |
 |---|---|---|---|
-| Anthropic | **Claude Opus 5.5** (`claude-opus-5-5`, por defecto) | $4 / $20 | Arquitectura, tareas de varios archivos, revisiones |
-| Anthropic | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | $2 / $10 | Código del día a día, a la mitad de precio |
+| Anthropic | **Claude Sonnet 5.5** (`claude-sonnet-5-5`, por defecto) | $2 / $10 | Equilibrio del día a día — el valor por defecto recomendado |
+| Anthropic | Claude Opus 5.5 (`claude-opus-5-5`) | $4 / $20 | Arquitectura, tareas de varios archivos, revisiones |
 | Anthropic | Claude Haiku 5.5 (`claude-haiku-5-5`) | $0.10 / $0.50 | Tareas rápidas y de mucho volumen |
-| Anthropic | Claude Fable 5.2 (`claude-fable-5-2`) | $8 / $40 | El razonamiento más exigente (requiere retención de datos de 30 días en tu cuenta) |
-| OpenAI | **GPT-6.1 Sol** (`gpt-6.1-sol`, por defecto) | $2 / $10 | Equilibrio entre capacidad y coste |
-| OpenAI | GPT-6 Astra (`gpt-6-astra`) | $10 / $50 | El más capaz de OpenAI |
+| Anthropic | Claude Fable 5.2 (`claude-fable-5-2`) | $8 / $40 | El razonamiento más exigente — **retiene prompts y respuestas 30 días** salvo cuentas con ZDR/EFS (Settings muestra esta nota al elegirlo) |
+| OpenAI | **GPT-6.2 Sol** (`gpt-6.2-sol`, por defecto) | $2 / $10 | Equilibrio recomendado entre capacidad y coste |
+| OpenAI | GPT-6.2 Astra (`gpt-6.2-astra`) | $8 / $40 | El modelo frontera más capaz de OpenAI |
+| OpenAI | GPT-6.1 Sol (`gpt-6.1-sol`) | $2 / $10 | Generación equilibrada anterior |
+| OpenAI | GPT-6 Astra (`gpt-6-astra`) | $10 / $50 | Buque insignia anterior |
 | OpenAI | GPT-6.1 Terra (`gpt-6.1-terra`) | $1 / $5 | Rápido; redactar y revisar texto |
 | OpenAI | GPT-6 Luna (`gpt-6-luna`) | $0.10 / $0.50 | Mucho volumen al menor coste |
 
-Todos tienen alrededor de un millón de tokens de contexto y hasta 128 000 de salida, y todos razonan antes de responder. Por eso Alpaquitay no les envía la temperatura (la rechazan) y les deja margen de salida para ese razonamiento: si tu límite de tokens es menor de 16 000, con estos modelos se usa 16 000.
+Todos tienen alrededor de un millón de tokens de contexto y hasta 128 000 de salida, y todos razonan antes de responder. Por eso Alpaquitay no les envía la temperatura (la rechazan) y les deja margen de salida para ese razonamiento: si tu límite de tokens es menor de 16 000, con estos modelos se usa 16 000. Para los modelos con razonamiento de OpenAI también puedes fijar **Reasoning effort** (`low` / `medium` / `high` / `xhigh` / `max`) en Settings o `alpaquitay-ai.openai.reasoningEffort`.
 
 La clave se guarda en el **llavero del sistema operativo** mediante el *SecretStorage* de VS Code: nunca en `settings.json`, nunca en texto plano y nunca en el repositorio. Para Azure OpenAI o un proxy compatible, cambia `alpaquitay-ai.openai.baseUrl` (o `anthropic.baseUrl`).
+
+### Conectar Qwen (Alibaba Cloud Model Studio)
+
+Los modelos Qwen se sirven desde Alibaba Cloud Model Studio mediante un endpoint **compatible con OpenAI**, así que el proveedor funciona igual que el de OpenAI:
+
+1. Crea una clave de API en [Alibaba Cloud Model Studio](https://modelstudio.console.alibabacloud.com/) (ámbito internacional/Singapur por defecto).
+2. Pulsa <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> → **Configure AI Provider** → **Alibaba Qwen (Model Studio)** y pega la clave.
+3. Elige el modelo en **Settings → AI Provider → Qwen**.
+
+Modelos del selector (revisados el 9 de diciembre de 2026 contra la lista de modelos del proveedor; precio por millón de tokens de entrada y salida, contexto de 1M de tokens, hasta 131 072 de salida):
+
+| Modelo | Precio | Para qué |
+|---|---|---|
+| **Qwen3.8 Flash** (`qwen3.8-flash`, por defecto) | $0,113 / $0,382 | Rápido, barato, multimodal — publicado en diciembre de 2026 |
+| Qwen3.7 Plus (`qwen3.7-plus`) | $0,276 / $1,101 | Más capaz en tareas agénticas y uso de herramientas |
+| Qwen4 Max (`qwen4-max`) | $1,413 / $4,24 | Buque insignia, el más capaz |
+
+El ajuste `alpaquitay-ai.qwen.model` acepta **cualquier identificador** que tu cuenta tenga disponible (por ejemplo `qwen-plus`, `qwen3.7-flash`). Para la región de Pekín cambia `alpaquitay-ai.qwen.baseUrl` a `https://dashscope.aliyuncs.com/compatible-mode/v1`; otras regiones usan su propio host `dashscope-*`. Las claves son por región: una clave de Singapur no funcionará contra el endpoint de Pekín.
+
+### Conectar Gemini (Google AI Studio)
+
+Gemini usa la API **nativa** `generateContent` (no la variante compatible con OpenAI), que es la que expone las reglas de petición de Gemini 4:
+
+1. Crea una clave de API en [Google AI Studio](https://aistudio.google.com/apikey).
+2. Pulsa <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> → **Configure AI Provider** → **Google Gemini (AI Studio)** y pega la clave.
+3. Elige el modelo en **Settings → AI Provider → Gemini**.
+
+Modelos del selector (revisados el 9 de diciembre de 2026; contexto de 1M de tokens, hasta 131 072 de salida):
+
+| Modelo | Precio | Para qué |
+|---|---|---|
+| **Gemini 4 Carbon** (`gemini-4-carbon`, por defecto) | $2 / $10 intro → $4 / $20 estándar | La opción Gemini 4 recomendada |
+| Gemini 4 Neon (`gemini-4-neon`) | — | Variante alternativa de Gemini 4 |
+| Gemini 4 Hydrogen (`gemini-4-hydrogen`) | — | Variante alternativa de Gemini 4 |
+| Gemini 4 Argon (`gemini-4-argon`) | — | **Obsoleto**: Google lo redirige a Carbon el 15/12/2026 |
+
+Particularidades de Gemini 4 que Alpaquitay ya gestiona: **no** envía `temperature`, `topP`, `topK` ni llamadas explícitas a `cachedContents` (la caché es implícita), y pide al menos 32 768 tokens de salida — 65 536 por defecto — porque los tokens de razonamiento cuentan dentro de `maxOutputTokens`.
+
+### Conectar Kimi (Moonshot AI) y Z.ai / Zhipu GLM
+
+Ambos hablan la API **compatible con OpenAI** de Chat Completions, así que funcionan igual que el proveedor de Qwen:
+
+1. Crea una clave en la [plataforma de Moonshot](https://platform.moonshot.ai/) o en la [consola de Z.ai](https://z.ai/).
+2. Pulsa <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> → **Configure AI Provider** → **Moonshot Kimi** o **Z.ai / Zhipu GLM** y pega la clave.
+3. Elige el modelo en **Settings → AI Provider → Kimi** / **Z.ai GLM**.
+
+| Proveedor | Modelos | Notas |
+|---|---|---|
+| Kimi | `kimi-k3.1-pro` (por defecto), `kimi-k3.1-pro-highspeed`, `kimi-k3` | Contexto de 1M; URL base `https://api.moonshot.ai/v1` |
+| Z.ai GLM | `glm-5.4` (por defecto), `glm-5.3-flash`, `glm-5v-turbo` (visión) | 1M de contexto / 128k de salida para GLM-5.4; usuarios del Coding Plan cambian `alpaquitay-ai.zhipu.baseUrl` a `https://api.z.ai/api/coding/paas/v4` |
+
+### Enrutado por tarea y fallback
+
+Con `alpaquitay-ai.routing.enabled` (**Settings → Task Routing**), Alpaquitay elige el modelo según la tarea en lugar de fijar un solo proveedor:
+
+- **explore** — búsquedas, lectura, resúmenes: prefiere modelos locales, rápidos y sin razonamiento.
+- **code** — ediciones, diffs, tests, llamadas a herramientas: equilibrio coste/calidad/latencia.
+- **architect** — diseño, refactors multi-archivo, contexto largo: modelos con razonamiento y salida amplia.
+
+La selección es determinista y prioriza la privacidad: el modo solo-local nunca enruta a la nube, los modelos deprecados se descartan salvo que los fijes, y un bono de estabilidad mantiene el mismo proveedor dentro de una fase para no romper la caché de prefijo. Los pins por perfil (`routing.exploreModel` / `codeModel` / `architectModel`) aceptan `provider:model` o un id de modelo. Cada perfil lleva además una pista de presupuesto: las llamadas `architect` reciben un piso de salida de 32.768 tokens (se eleva sobre tu `maxTokens` configurado, nunca lo reduce — un `maxTokens` explícito por llamada siempre gana), mientras `explore`/`code` conservan tu presupuesto. Las sugerencias de `reasoning_effort` (`low`/`medium`/`high`) solo se envían a modelos cuyas capacidades las permiten, así que el thinking integrado de Gemini 4 no se ve afectado.
+
+`alpaquitay-ai.routing.fallback` gestiona errores transitorios (429/5xx/timeouts): `retry` reintenta con backoff exponencial + jitter en el mismo proveedor; `retry-switch` puede cambiar de proveedor — **nunca** de local a nube. Los eventos de enrutado y fallback se registran sin valores en el canal *Alpaquitay AI*, y el comando **Show Provider Metrics** (`Ctrl+Shift+P`) muestra llamadas, latencia y totales de tokens.
 
 ## El límite de privacidad
 

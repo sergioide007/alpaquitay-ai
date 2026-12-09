@@ -156,16 +156,78 @@ describe('AIProviderManager', () => {
       expect(JSON.stringify(mgr.getLastPrivacyDisclosure())).not.toContain('owner@example.com');
     });
 
-    it('Leaves a registered local provider undecorated', async () => {
+    it('Leaves a registered local provider free of the privacy boundary (metrics wrapper only)', async () => {
       const mgr = new AIProviderManager(makeSecrets());
       const provider = makeProvider('ollama', true);
       mgr.registerProvider(provider);
       await mgr.switchProvider('ollama');
 
-      expect(mgr.getActive()).toBe(provider);
+      // Metrics decoration is allowed; the privacy boundary must not wrap local providers.
+      expect(mgr.getActive()).not.toBeInstanceOf(PrivacyBoundaryProvider);
+      expect(mgr.getActive()).toMatchObject({ type: provider.type, name: provider.name });
       await mgr.getActive()!.complete('Email owner@example.com');
       expect(provider.complete).toHaveBeenCalledWith('Email owner@example.com');
       expect(mgr.getLastPrivacyDisclosure()).toBeNull();
+    });
+  });
+
+  describe('task routing hints', () => {
+    function enableRouting() {
+      (vscode.workspace.getConfiguration as jest.Mock).mockReturnValue({
+        get: jest.fn((key: string, defaultValue?: unknown) => {
+          const cfg: Record<string, unknown> = {
+            'preferredProvider': 'auto',
+            'maxTokens': 4096,
+            'temperature': 0.3,
+            'requestTimeout': 120000,
+            'routing.enabled': true,
+          };
+          return key in cfg ? cfg[key] : defaultValue;
+        }),
+        update: jest.fn().mockResolvedValue(undefined)
+      });
+    }
+
+    it('architect profile raises maxTokens to the output floor and suggests high effort', async () => {
+      enableRouting();
+      const mgr = new AIProviderManager(makeSecrets());
+      const provider = makeProvider('anthropic', true);
+      mgr.registerProvider(provider);
+      await mgr.switchProvider('anthropic');
+      await mgr.chat([{ role: 'user', content: 'design a multi-file refactor of the auth module' }]);
+      expect(provider.chat).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ maxTokens: 32_768, reasoningEffort: 'high' })
+      );
+    });
+
+    it('an explicit per-call maxTokens always wins over the profile floor', async () => {
+      enableRouting();
+      const mgr = new AIProviderManager(makeSecrets());
+      const provider = makeProvider('anthropic', true);
+      mgr.registerProvider(provider);
+      await mgr.switchProvider('anthropic');
+      await mgr.chat(
+        [{ role: 'user', content: 'design a multi-file refactor of the auth module' }],
+        { maxTokens: 512 }
+      );
+      expect(provider.chat).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ maxTokens: 512 })
+      );
+    });
+
+    it('explore profile keeps the configured budget (no floor)', async () => {
+      enableRouting();
+      const mgr = new AIProviderManager(makeSecrets());
+      const provider = makeProvider('anthropic', true);
+      mgr.registerProvider(provider);
+      await mgr.switchProvider('anthropic');
+      await mgr.chat([{ role: 'user', content: 'what does this file do?' }]);
+      expect(provider.chat).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ maxTokens: 4096, reasoningEffort: 'low' })
+      );
     });
   });
 

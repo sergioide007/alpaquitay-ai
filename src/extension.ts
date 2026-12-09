@@ -34,6 +34,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const privacy = new PrivacyManager(context.globalState, outputChannel);
   const config = new AlpaquitayConfig();
   const aiManager = new AIProviderManager(secrets, config);
+  aiManager.setLogger(msg => outputChannel.appendLine(msg));
   const localEngine = new LocalEngineHost(context.extensionUri, context.globalState);
   context.subscriptions.push(localEngine);
   aiManager.setLocalEngine(localEngine);
@@ -108,7 +109,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         { label: '$(desktop-download) LM Studio (local)', id: 'lmstudio', isLocal: true },
         { label: '$(desktop-download) Ollama (local)', id: 'ollama', isLocal: true },
         { label: '$(cloud) Anthropic Claude', id: 'anthropic', isLocal: false },
-        { label: '$(cloud) OpenAI GPT', id: 'openai', isLocal: false }
+        { label: '$(cloud) OpenAI GPT', id: 'openai', isLocal: false },
+        { label: '$(cloud) Alibaba Qwen (Model Studio)', id: 'qwen', isLocal: false },
+        { label: '$(cloud) Google Gemini (AI Studio)', id: 'gemini', isLocal: false },
+        { label: '$(cloud) Moonshot Kimi', id: 'kimi', isLocal: false },
+        { label: '$(cloud) Z.ai / Zhipu GLM', id: 'zhipu', isLocal: false }
       ], { placeHolder: 'Seleccionar proveedor AI' });
       if (!provider) { return; }
       if (provider.isLocal) {
@@ -138,6 +143,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.window.showInformationMessage('Alpaquitay AI: API key guardada en OS keychain.');
       }
       MainPanel.current?.refreshProviders();
+    }),
+
+    vscode.commands.registerCommand('alpaquitay-ai.providerMetrics', () => {
+      const { summary, recent } = aiManager.getProviderMetrics();
+      outputChannel.show(true);
+      outputChannel.appendLine('── Alpaquitay AI · Provider metrics ──────────────────────────');
+      outputChannel.appendLine(`calls=${summary.calls} errors=${summary.errors} avgLatency=${summary.avgLatencyMs}ms ` +
+        `promptTokens=${summary.totalPromptTokens} completionTokens=${summary.totalCompletionTokens} cachedTokens=${summary.totalCachedTokens}`);
+      for (const m of recent.slice(-30)) {
+        outputChannel.appendLine(`${new Date(m.at).toISOString()} ${m.provider}/${m.model} ok=${m.ok} ` +
+          `${m.latencyMs}ms in=${m.promptTokens} out=${m.completionTokens} cached=${m.cachedTokens ?? 0}${m.error ? ` error=${m.error}` : ''}`);
+      }
+      vscode.window.showInformationMessage(
+        `Alpaquitay AI: ${summary.calls} calls, ${summary.errors} errors, avg ${summary.avgLatencyMs}ms — see the "Alpaquitay AI" output channel.`
+      );
     }),
 
     vscode.commands.registerCommand('alpaquitay-ai.verifyPullRequest', async () => {

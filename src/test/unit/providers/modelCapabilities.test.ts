@@ -3,9 +3,10 @@ import * as path from 'path';
 import { AnthropicProvider } from '../../../providers/AnthropicProvider';
 import { OpenAIProvider } from '../../../providers/OpenAIProvider';
 import {
-  anthropicAcceptsSampling, anthropicThinksByDefault, openaiIsReasoningModel, outputBudget, REASONING_MIN_OUTPUT_TOKENS,
+  anthropicAcceptsSampling, anthropicThinksByDefault, openaiIsReasoningModel, outputBudget, resolveCapabilities,
+  geminiAcceptsSampling, geminiIsGemini4, REASONING_MIN_OUTPUT_TOKENS,
 } from '../../../providers/modelCapabilities';
-import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MODEL, MODEL_CATALOG, getDefaultModel } from '../../../core/ModelCatalog';
+import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_KIMI_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_QWEN_MODEL, DEFAULT_ZHIPU_MODEL, MODEL_CATALOG, getDefaultModel, getModelCapabilities } from '../../../core/ModelCatalog';
 
 describe('model capabilities', () => {
   it('sends sampling parameters only to Claude models that accept them', () => {
@@ -35,6 +36,25 @@ describe('model capabilities', () => {
     expect(outputBudget(64000, true)).toBe(64000);
     expect(outputBudget(4096, false)).toBe(4096);
   });
+
+  it('knows the Gemini 4 request rules: no sampling, thinking inside maxOutputTokens', () => {
+    for (const m of ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-argon', 'models/gemini-4-carbon']) {
+      expect([m, geminiIsGemini4(m), geminiAcceptsSampling(m)]).toEqual([m, true, false]);
+    }
+    for (const m of ['gemini-2.5-flash', 'gemini-3-pro']) {
+      expect([m, geminiIsGemini4(m), geminiAcceptsSampling(m)]).toEqual([m, false, true]);
+    }
+  });
+
+  it('resolveCapabilities prefers catalog metadata and falls back to heuristics', () => {
+    // Declared in the catalog: Gemini 4 Carbon has a 32k output floor and no sampling.
+    expect(resolveCapabilities('gemini', 'gemini-4-carbon')).toEqual({ reasoning: true, sampling: false, minOutputTokens: 32768, reasoningEffort: false });
+    // Fable 5.2 privacy metadata lives in the catalog.
+    expect(getModelCapabilities('anthropic', 'claude-fable-5-2')?.privacyNote).toContain('30 days');
+    // Custom ids not in the catalog still resolve via family heuristics.
+    expect(resolveCapabilities('openai', 'gpt-7-ultra').reasoning).toBe(true);
+    expect(resolveCapabilities('kimi', 'kimi-k4').sampling).toBe(true);
+  });
 });
 
 describe('model catalog', () => {
@@ -44,8 +64,16 @@ describe('model catalog', () => {
   it('package.json defaults equal the code defaults, and each default is first in its catalog', () => {
     expect(props['alpaquitay-ai.anthropic.model'].default).toBe(DEFAULT_ANTHROPIC_MODEL);
     expect(props['alpaquitay-ai.openai.model'].default).toBe(DEFAULT_OPENAI_MODEL);
+    expect(props['alpaquitay-ai.qwen.model'].default).toBe(DEFAULT_QWEN_MODEL);
+    expect(props['alpaquitay-ai.gemini.model'].default).toBe(DEFAULT_GEMINI_MODEL);
+    expect(props['alpaquitay-ai.kimi.model'].default).toBe(DEFAULT_KIMI_MODEL);
+    expect(props['alpaquitay-ai.zhipu.model'].default).toBe(DEFAULT_ZHIPU_MODEL);
     expect(getDefaultModel('anthropic')).toBe(DEFAULT_ANTHROPIC_MODEL);
     expect(getDefaultModel('openai')).toBe(DEFAULT_OPENAI_MODEL);
+    expect(getDefaultModel('qwen')).toBe(DEFAULT_QWEN_MODEL);
+    expect(getDefaultModel('gemini')).toBe(DEFAULT_GEMINI_MODEL);
+    expect(getDefaultModel('kimi')).toBe(DEFAULT_KIMI_MODEL);
+    expect(getDefaultModel('zhipu')).toBe(DEFAULT_ZHIPU_MODEL);
   });
 
   it('has no retired models and unique ids', () => {

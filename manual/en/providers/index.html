@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI providers and privacy · Alpaquitay AI manual</title>
-<meta name="description" content="How to connect Ollama, LM Studio, the WebGPU local engine, Anthropic or OpenAI in Alpaquitay AI, how auto mode chooses, and what the privacy boundary protects.">
+<meta name="description" content="How to connect Ollama, LM Studio, the WebGPU local engine, Anthropic, OpenAI or Alibaba Qwen in Alpaquitay AI, how auto mode chooses, and what the privacy boundary protects.">
 <link rel="canonical" href="https://alpaquitay-ai.specsolid.com/manual/en/providers/">
 <link rel="alternate" hreflang="en" href="https://alpaquitay-ai.specsolid.com/manual/en/providers/">
 <link rel="alternate" hreflang="es" href="https://alpaquitay-ai.specsolid.com/manual/proveedores/">
@@ -12,14 +12,14 @@
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://alpaquitay-ai.specsolid.com/manual/en/providers/">
 <meta property="og:title" content="AI providers and privacy">
-<meta property="og:description" content="How to connect Ollama, LM Studio, the WebGPU local engine, Anthropic or OpenAI in Alpaquitay AI, how auto mode chooses, and what the privacy boundary protects.">
+<meta property="og:description" content="How to connect Ollama, LM Studio, the WebGPU local engine, Anthropic, OpenAI or Alibaba Qwen in Alpaquitay AI, how auto mode chooses, and what the privacy boundary protects.">
 <meta property="og:locale" content="en_US">
 <meta name="theme-color" content="#07100d">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
 <link rel="stylesheet" href="../../assets/manual.css?v=ae81f6f39c">
 <script>try{var t=localStorage.getItem('alpaquitay-manual-theme');if(t){document.documentElement.setAttribute('data-theme',t);}else if(matchMedia('(prefers-color-scheme: light)').matches){document.documentElement.setAttribute('data-theme','light');}}catch(e){}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI providers and privacy","description":"How to connect Ollama, LM Studio, the WebGPU local engine, Anthropic or OpenAI in Alpaquitay AI, how auto mode chooses, and what the privacy boundary protects.","inLanguage":"en","url":"https://alpaquitay-ai.specsolid.com/manual/en/providers/","isPartOf":{"@type":"WebSite","name":"Alpaquitay AI","url":"https://alpaquitay-ai.specsolid.com/"},"about":{"@type":"SoftwareApplication","name":"Alpaquitay AI","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Visual Studio Code)"},"author":{"@type":"Person","name":"Sergio Perez Ruiz","url":"https://www.specsolid.com/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI providers and privacy","description":"How to connect Ollama, LM Studio, the WebGPU local engine, Anthropic, OpenAI or Alibaba Qwen in Alpaquitay AI, how auto mode chooses, and what the privacy boundary protects.","inLanguage":"en","url":"https://alpaquitay-ai.specsolid.com/manual/en/providers/","isPartOf":{"@type":"WebSite","name":"Alpaquitay AI","url":"https://alpaquitay-ai.specsolid.com/"},"about":{"@type":"SoftwareApplication","name":"Alpaquitay AI","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Visual Studio Code)"},"author":{"@type":"Person","name":"Sergio Perez Ruiz","url":"https://www.specsolid.com/"}}</script>
 </head>
 <body>
 <a class="skip" href="#contenido">Skip to content</a>
@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Manual contents">
-  <p class="side-title">User manual <span class="ver">v3.10.10</span></p>
+  <p class="side-title">User manual <span class="ver">v3.11.0</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Home</a></li>
 <li><a href="../installation/"><span class="n">01</span>Installation and first steps</a></li>
@@ -62,7 +62,7 @@
 <p class="kicker">Chapter 02</p>
 <h1 id="ai-providers-and-privacy">AI providers and privacy</h1>
 <p>Alpaquitay has no cloud model of its own and never routes your data through a server of its own. You choose who answers: a model on your machine, or a cloud API that the extension calls directly.</p>
-<h2 id="the-five-providers">The five providers</h2>
+<h2 id="the-nine-providers">The nine providers</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -79,7 +79,7 @@
 <td>Your machine</td>
 <td>Fully local</td>
 <td>Free</td>
-<td>Install Ollama and pull a model (<code>ollama pull &lt;model&gt;</code>). Detected at <code>http://localhost:11434</code>.</td>
+<td>Install Ollama and pull a model (<code>ollama pull &lt;model&gt;</code>). Detected at <code>http://localhost:11434</code>. New Qwen tags: <code>qwen4:35b-a3b</code>, <code>qwen3.5:2b</code>.</td>
 </tr>
 <tr>
 <td><strong>LM Studio</strong></td>
@@ -109,6 +109,34 @@
 <td>API pricing</td>
 <td>API key in the OS keychain.</td>
 </tr>
+<tr>
+<td><strong>Alibaba Qwen</strong></td>
+<td>Alibaba Cloud Model Studio</td>
+<td>Direct call, through the privacy boundary</td>
+<td>API pricing</td>
+<td>API key in the OS keychain. OpenAI-compatible endpoint.</td>
+</tr>
+<tr>
+<td><strong>Google Gemini</strong></td>
+<td>Google AI Studio</td>
+<td>Direct call, through the privacy boundary</td>
+<td>API pricing</td>
+<td>API key in the OS keychain. Native <code>generateContent</code> API.</td>
+</tr>
+<tr>
+<td><strong>Moonshot Kimi</strong></td>
+<td>Moonshot AI cloud</td>
+<td>Direct call, through the privacy boundary</td>
+<td>API pricing</td>
+<td>API key in the OS keychain. OpenAI-compatible endpoint.</td>
+</tr>
+<tr>
+<td><strong>Z.ai / Zhipu GLM</strong></td>
+<td>Z.ai cloud</td>
+<td>Direct call, through the privacy boundary</td>
+<td>API pricing</td>
+<td>API key in the OS keychain. OpenAI-compatible endpoint (Coding Plan URL supported).</td>
+</tr>
 </tbody>
 </table></div>
 <figure class="video">
@@ -123,22 +151,30 @@
 <li>Local model (only if you turned it on with <code>localEngine.enabled</code>)</li>
 <li>Anthropic (only if you stored its key)</li>
 <li>OpenAI (only if you stored its key)</li>
+<li>Qwen (only if you stored its key)</li>
+<li>Gemini (only if you stored its key)</li>
+<li>Kimi (only if you stored its key)</li>
+<li>Z.ai / Zhipu GLM (only if you stored its key)</li>
 </ol>
-<p>In short: <strong>local first</strong>. If you prefer a specific one, set it in <code>preferredProvider</code> (<code>ollama</code>, <code>lmstudio</code>, <code>local-wasm</code>, <code>anthropic</code> or <code>openai</code>); if it is not available, the order above applies. You can also switch models at any time with the selector in the Hub header.</p>
+<p>In short: <strong>local first</strong>. If you prefer a specific one, set it in <code>preferredProvider</code> (<code>ollama</code>, <code>lmstudio</code>, <code>local-wasm</code>, <code>anthropic</code>, <code>openai</code>, <code>qwen</code>, <code>gemini</code>, <code>kimi</code> or <code>zhipu</code>); if it is not available, the order above applies. You can also switch models at any time with the selector in the Hub header.</p>
 <h2 id="connecting-a-local-model">Connecting a local model</h2>
 <h3 id="ollama">Ollama</h3>
 <div class="code" data-lang="Bash"><pre><code class="language-bash"># Install Ollama from https://ollama.com, then:
 ollama pull qwen2.5-coder
 # Others that work well for code: llama3.2, deepseek-coder, codellama
+
+# New Qwen releases (December 2026):
+ollama pull qwen3.5:2b        # small, fast, newest Qwen3.5 generation (~2B)
+ollama pull qwen4:35b-a3b     # first open Qwen4: MoE ~3B active, 1M context — needs ~36 GB+ of RAM/VRAM
 </code></pre></div>
-<p>In <strong>Settings → AI Provider → Ollama</strong>, type the model name (default <code>codellama</code>) and, if needed, the endpoint.</p>
+<p>In <strong>Settings → AI Provider → Ollama</strong>, type the model name (default <code>codellama</code>) and, if needed, the endpoint. <code>qwen4:35b-a3b</code> is the strongest local option but is heavy: plan for a machine with at least ~48 GB of unified memory or a large GPU, and set a generous <strong>Request timeout</strong>.</p>
 <h3 id="lm-studio">LM Studio</h3>
 <p>Load any GGUF model in LM Studio and click <em>Start Server</em>. Alpaquitay uses whatever model is loaded there; there is nothing to choose in the extension.</p>
 <aside class="callout callout-note"><p class="callout-title">Note</p>
 <p>An Ollama or LM Studio server <strong>off your machine</strong> (for example <code>http://192.168.1.20:11434</code>) is treated as <strong>cloud</strong>: its requests go through the privacy boundary like Anthropic's or OpenAI's. Only loopback addresses (<code>localhost</code>, <code>127.0.0.1</code>) count as local.</p>
 </aside>
 <h3 id="small-models">Small models</h3>
-<p>Models under about 4 billion parameters (names with <code>1.3b</code>, <code>3b</code>, <code>mini</code>, <code>nano</code>, <code>gemma:2b</code>…) are detected by name. For them Alpaquitay uses shorter, stricter instructions, lowers the temperature and strips the filler comments they tend to add. Even so, for tasks that touch several files a 7B model or larger gives clearly better results.</p>
+<p>Models under about 4 billion parameters (names with <code>1.3b</code>, <code>3b</code>, <code>mini</code>, <code>nano</code>, <code>gemma:2b</code>, <code>qwen3.5:2b</code>…) are detected by name. For them Alpaquitay uses shorter, stricter instructions, lowers the temperature and strips the filler comments they tend to add. Even so, for tasks that touch several files a 7B model or larger gives clearly better results.</p>
 <h2 id="connecting-anthropic-or-openai">Connecting Anthropic or OpenAI</h2>
 <ol>
 <li>Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> → <strong>Configure AI Provider</strong>.</li>
@@ -158,15 +194,15 @@ ollama pull qwen2.5-coder
 <tbody>
 <tr>
 <td>Anthropic</td>
-<td><strong>Claude Opus 5.5</strong> (<code>claude-opus-5-5</code>, default)</td>
-<td>$4 / $20</td>
-<td>Architecture, multi-file tasks, reviews</td>
+<td><strong>Claude Sonnet 5.5</strong> (<code>claude-sonnet-5-5</code>, default)</td>
+<td>$2 / $10</td>
+<td>Balanced everyday coding — the recommended default</td>
 </tr>
 <tr>
 <td>Anthropic</td>
-<td>Claude Sonnet 5.5 (<code>claude-sonnet-5-5</code>)</td>
-<td>$2 / $10</td>
-<td>Everyday coding at half the price</td>
+<td>Claude Opus 5.5 (<code>claude-opus-5-5</code>)</td>
+<td>$4 / $20</td>
+<td>Architecture, multi-file tasks, reviews</td>
 </tr>
 <tr>
 <td>Anthropic</td>
@@ -178,19 +214,31 @@ ollama pull qwen2.5-coder
 <td>Anthropic</td>
 <td>Claude Fable 5.2 (<code>claude-fable-5-2</code>)</td>
 <td>$8 / $40</td>
-<td>The most demanding reasoning (needs 30-day data retention on your account)</td>
+<td>The most demanding reasoning — <strong>retains prompts/outputs 30 days</strong> unless your account has ZDR/EFS (the Settings tab shows this note when you pick it)</td>
 </tr>
 <tr>
 <td>OpenAI</td>
-<td><strong>GPT-6.1 Sol</strong> (<code>gpt-6.1-sol</code>, default)</td>
+<td><strong>GPT-6.2 Sol</strong> (<code>gpt-6.2-sol</code>, default)</td>
 <td>$2 / $10</td>
-<td>Balance of capability and cost</td>
+<td>Recommended balance of capability and cost</td>
+</tr>
+<tr>
+<td>OpenAI</td>
+<td>GPT-6.2 Astra (<code>gpt-6.2-astra</code>)</td>
+<td>$8 / $40</td>
+<td>OpenAI's most capable frontier model</td>
+</tr>
+<tr>
+<td>OpenAI</td>
+<td>GPT-6.1 Sol (<code>gpt-6.1-sol</code>)</td>
+<td>$2 / $10</td>
+<td>Previous balanced generation</td>
 </tr>
 <tr>
 <td>OpenAI</td>
 <td>GPT-6 Astra (<code>gpt-6-astra</code>)</td>
 <td>$10 / $50</td>
-<td>OpenAI's most capable model</td>
+<td>Previous flagship</td>
 </tr>
 <tr>
 <td>OpenAI</td>
@@ -206,8 +254,120 @@ ollama pull qwen2.5-coder
 </tr>
 </tbody>
 </table></div>
-<p>All of them have about a million tokens of context and up to 128,000 output tokens, and all of them reason before answering. That is why Alpaquitay does not send them a temperature (they reject it) and leaves output room for the reasoning: if your token limit is below 16,000, these models get 16,000.</p>
+<p>All of them have about a million tokens of context and up to 128,000 output tokens, and all of them reason before answering. That is why Alpaquitay does not send them a temperature (they reject it) and leaves output room for the reasoning: if your token limit is below 16,000, these models get 16,000. For OpenAI reasoning models you can also set <strong>Reasoning effort</strong> (<code>low</code> / <code>medium</code> / <code>high</code> / <code>xhigh</code> / <code>max</code>) in Settings or <code>alpaquitay-ai.openai.reasoningEffort</code>.</p>
 <p>The key is stored in the <strong>operating-system keychain</strong> through VS Code's SecretStorage: never in <code>settings.json</code>, never in plain text and never in the repository. For Azure OpenAI or a compatible proxy, change <code>alpaquitay-ai.openai.baseUrl</code> (or <code>anthropic.baseUrl</code>).</p>
+<h3 id="connecting-qwen-alibaba-cloud-model-studio">Connecting Qwen (Alibaba Cloud Model Studio)</h3>
+<p>Qwen models are served by Alibaba Cloud Model Studio through an <strong>OpenAI-compatible</strong> endpoint, so the provider behaves like the OpenAI one:</p>
+<ol>
+<li>Create an API key in <a href="https://modelstudio.console.alibabacloud.com/" rel="noopener">Alibaba Cloud Model Studio</a> (international/Singapore scope by default).</li>
+<li>Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> → <strong>Configure AI Provider</strong> → <strong>Alibaba Qwen (Model Studio)</strong> and paste the key.</li>
+<li>Choose the model in <strong>Settings → AI Provider → Qwen</strong>.</li>
+</ol>
+<p>Selector models (checked on 9 December 2026 against the provider's model list; price per million input/output tokens, 1M-token context, up to 131,072 output tokens):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Price</th>
+<th>Good for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Qwen3.8 Flash</strong> (<code>qwen3.8-flash</code>, default)</td>
+<td>$0.113 / $0.382</td>
+<td>Fast, cheap, multimodal — released December 2026</td>
+</tr>
+<tr>
+<td>Qwen3.7 Plus (<code>qwen3.7-plus</code>)</td>
+<td>$0.276 / $1.101</td>
+<td>Stronger agentic coding and tool use</td>
+</tr>
+<tr>
+<td>Qwen4 Max (<code>qwen4-max</code>)</td>
+<td>$1.413 / $4.24</td>
+<td>Flagship, most capable</td>
+</tr>
+</tbody>
+</table></div>
+<p>The <code>alpaquitay-ai.qwen.model</code> setting accepts <strong>any model ID</strong> your account can use (for example <code>qwen-plus</code>, <code>qwen3.7-flash</code>). For the Beijing region change <code>alpaquitay-ai.qwen.baseUrl</code> to <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>; other regions use their own <code>dashscope-*</code> host. API keys are region-scoped: a Singapore key will not work against the Beijing endpoint.</p>
+<h3 id="connecting-gemini-google-ai-studio">Connecting Gemini (Google AI Studio)</h3>
+<p>Gemini uses the <strong>native</strong> <code>generateContent</code> API (not the OpenAI-compatible shim), which is what exposes the Gemini 4 request rules:</p>
+<ol>
+<li>Create an API key in <a href="https://aistudio.google.com/apikey" rel="noopener">Google AI Studio</a>.</li>
+<li>Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> → <strong>Configure AI Provider</strong> → <strong>Google Gemini (AI Studio)</strong> and paste the key.</li>
+<li>Choose the model in <strong>Settings → AI Provider → Gemini</strong>.</li>
+</ol>
+<p>Selector models (checked on 9 December 2026; 1M-token context, up to 131,072 output tokens):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Price</th>
+<th>Good for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Gemini 4 Carbon</strong> (<code>gemini-4-carbon</code>, default)</td>
+<td>$2 / $10 intro → $4 / $20 standard</td>
+<td>The recommended Gemini 4 flagship</td>
+</tr>
+<tr>
+<td>Gemini 4 Neon (<code>gemini-4-neon</code>)</td>
+<td>—</td>
+<td>Alternate Gemini 4 variant</td>
+</tr>
+<tr>
+<td>Gemini 4 Hydrogen (<code>gemini-4-hydrogen</code>)</td>
+<td>—</td>
+<td>Alternate Gemini 4 variant</td>
+</tr>
+<tr>
+<td>Gemini 4 Argon (<code>gemini-4-argon</code>)</td>
+<td>—</td>
+<td><strong>Deprecated</strong>: Google redirects it to Carbon on 2026-12-15</td>
+</tr>
+</tbody>
+</table></div>
+<p>Gemini 4 specifics Alpaquitay already handles: it does <strong>not</strong> send <code>temperature</code>, <code>topP</code>, <code>topK</code> or explicit <code>cachedContents</code> calls (caching is implicit), and it requests at least 32,768 output tokens — 65,536 by default — because thinking tokens count inside <code>maxOutputTokens</code>.</p>
+<h3 id="connecting-kimi-moonshot-ai-and-z-ai-zhipu-glm">Connecting Kimi (Moonshot AI) and Z.ai / Zhipu GLM</h3>
+<p>Both speak the <strong>OpenAI-compatible</strong> Chat Completions API, so they behave like the Qwen provider:</p>
+<ol>
+<li>Create a key in the <a href="https://platform.moonshot.ai/" rel="noopener">Moonshot platform</a> or the <a href="https://z.ai/" rel="noopener">Z.ai console</a>.</li>
+<li>Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> → <strong>Configure AI Provider</strong> → <strong>Moonshot Kimi</strong> or <strong>Z.ai / Zhipu GLM</strong> and paste the key.</li>
+<li>Choose the model in <strong>Settings → AI Provider → Kimi</strong> / <strong>Z.ai GLM</strong>.</li>
+</ol>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Provider</th>
+<th>Models</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kimi</td>
+<td><code>kimi-k3.1-pro</code> (default), <code>kimi-k3.1-pro-highspeed</code>, <code>kimi-k3</code></td>
+<td>1M context; base URL <code>https://api.moonshot.ai/v1</code></td>
+</tr>
+<tr>
+<td>Z.ai GLM</td>
+<td><code>glm-5.4</code> (default), <code>glm-5.3-flash</code>, <code>glm-5v-turbo</code> (vision)</td>
+<td>1M context / 128k output for GLM-5.4; Coding Plan users set <code>alpaquitay-ai.zhipu.baseUrl</code> to <code>https://api.z.ai/api/coding/paas/v4</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="task-routing-and-fallback">Task routing and fallback</h3>
+<p>With <code>alpaquitay-ai.routing.enabled</code> (<strong>Settings → Task Routing</strong>), Alpaquitay chooses the model per task instead of pinning one provider:</p>
+<ul>
+<li><strong>explore</strong> — search, reading, summaries: prefers local, fast, non-reasoning models.</li>
+<li><strong>code</strong> — edits, diffs, tests, tool calls: balanced cost/quality/latency.</li>
+<li><strong>architect</strong> — design, multi-file refactors, long context: reasoning models with wide output.</li>
+</ul>
+<p>Selection is deterministic and privacy-first: local-only mode never routes to the cloud, deprecated models are skipped unless you pin them, and a sticky-provider bonus keeps prompt-cache prefixes warm within a phase. Per-profile pins (<code>routing.exploreModel</code> / <code>codeModel</code> / <code>architectModel</code>) accept <code>provider:model</code> or a bare model id. Each profile also carries a budget hint: <code>architect</code> calls get a 32,768-token output floor (raised over your configured <code>maxTokens</code>, never lowered — an explicit per-call <code>maxTokens</code> always wins), while <code>explore</code>/<code>code</code> keep your budget. <code>reasoning_effort</code> suggestions (<code>low</code>/<code>medium</code>/<code>high</code>) are only sent to models whose capabilities allow them, so Gemini 4's built-in thinking is unaffected.</p>
+<p><code>alpaquitay-ai.routing.fallback</code> handles transient errors (429/5xx/timeouts): <code>retry</code> re-runs with exponential backoff + jitter on the same provider; <code>retry-switch</code> can move to another provider — <strong>never</strong> from local to cloud. Routing and fallback events are logged, value-free, to the <em>Alpaquitay AI</em> output channel, and the <strong>Show Provider Metrics</strong> command (<code>Ctrl+Shift+P</code>) dumps calls, latency and token totals.</p>
 <h2 id="the-privacy-boundary">The privacy boundary</h2>
 <p>When a request goes to a cloud provider, it first passes the <strong>privacy boundary</strong> (<code>PrivacyBoundaryProvider</code>):</p>
 <ol>
@@ -267,14 +427,14 @@ ollama pull qwen2.5-coder
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/en/02-providers.md">Suggest an improvement to this page</a>
-  <span>Manual for Alpaquitay AI 3.10.10 · MIT</span>
+  <span>Manual for Alpaquitay AI 3.11.0 · MIT</span>
 </div>
 <nav class="pager" aria-label="Chapters">
 <a class="prev" href="../installation/"><span>Previous</span>Installation and first steps</a>
 <a class="next" href="../harness/"><span>Next</span>How the harness thinks</a>
 </nav>
 </article>
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#the-five-providers">The five providers</a></li><li class="l2"><a href="#how-auto-mode-chooses">How auto mode chooses</a></li><li class="l2"><a href="#connecting-a-local-model">Connecting a local model</a></li><li class="l3"><a href="#ollama">Ollama</a></li><li class="l3"><a href="#lm-studio">LM Studio</a></li><li class="l3"><a href="#small-models">Small models</a></li><li class="l2"><a href="#connecting-anthropic-or-openai">Connecting Anthropic or OpenAI</a></li><li class="l2"><a href="#the-privacy-boundary">The privacy boundary</a></li><li class="l2"><a href="#telemetry">Telemetry</a></li><li class="l2"><a href="#global-model-settings">Global model settings</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#the-nine-providers">The nine providers</a></li><li class="l2"><a href="#how-auto-mode-chooses">How auto mode chooses</a></li><li class="l2"><a href="#connecting-a-local-model">Connecting a local model</a></li><li class="l3"><a href="#ollama">Ollama</a></li><li class="l3"><a href="#lm-studio">LM Studio</a></li><li class="l3"><a href="#small-models">Small models</a></li><li class="l2"><a href="#connecting-anthropic-or-openai">Connecting Anthropic or OpenAI</a></li><li class="l3"><a href="#connecting-qwen-alibaba-cloud-model-studio">Connecting Qwen (Alibaba Cloud Model Studio)</a></li><li class="l3"><a href="#connecting-gemini-google-ai-studio">Connecting Gemini (Google AI Studio)</a></li><li class="l3"><a href="#connecting-kimi-moonshot-ai-and-z-ai-zhipu-glm">Connecting Kimi (Moonshot AI) and Z.ai / Zhipu GLM</a></li><li class="l3"><a href="#task-routing-and-fallback">Task routing and fallback</a></li><li class="l2"><a href="#the-privacy-boundary">The privacy boundary</a></li><li class="l2"><a href="#telemetry">Telemetry</a></li><li class="l2"><a href="#global-model-settings">Global model settings</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>

@@ -1,5 +1,31 @@
 import { AIProvider, Message, AIResponse, ChatOptions } from '../core/interfaces';
-import { openaiIsReasoningModel, outputBudget } from './modelCapabilities';
+import { resolveCapabilities } from './modelCapabilities';
+
+/**
+ * Pure request-body builder for the OpenAI Chat Completions API. Exported so contract tests
+ * can assert exactly which fields are sent without a network.
+ *
+ * `max_tokens` is deprecated and rejected by reasoning models; `max_completion_tokens` works for
+ * every model and also counts reasoning tokens, so reasoning models get room for both.
+ * `reasoning_effort` is only sent for reasoning models when the caller asks for it.
+ */
+export function buildOpenAIBody(
+  model: string,
+  messages: Message[],
+  options: ChatOptions = {}
+): Record<string, unknown> {
+  const caps = resolveCapabilities('openai', model);
+  const body: Record<string, unknown> = {
+    model,
+    // System prompt first and byte-stable: OpenAI caches the longest common prefix automatically.
+    messages: (options.systemPrompt ? [{ role: 'system', content: options.systemPrompt }, ...messages] : messages)
+      .map(m => ({ role: m.role, content: m.content })),
+    max_completion_tokens: Math.max(options.maxTokens ?? 4096, caps.minOutputTokens)
+  };
+  if (options.temperature !== undefined && caps.sampling) { body.temperature = options.temperature; }
+  if (caps.reasoning && caps.reasoningEffort && options.reasoningEffort) { body.reasoning_effort = options.reasoningEffort; }
+  return body;
+}
 
 export class OpenAIProvider implements AIProvider {
   readonly name = 'OpenAI GPT';
@@ -18,24 +44,13 @@ export class OpenAIProvider implements AIProvider {
   }
 
   async chat(messages: Message[], options: ChatOptions = {}): Promise<AIResponse> {
-    const reasoning = openaiIsReasoningModel(this.model);
-    // `max_tokens` is deprecated and rejected by reasoning models; `max_completion_tokens` works for every model
-    // and also counts reasoning tokens, so reasoning models get room for both.
-    const body: Record<string, unknown> = {
-      model: this.model,
-      // System prompt first and byte-stable: OpenAI caches the longest common prefix automatically.
-      messages: (options.systemPrompt ? [{ role: 'system', content: options.systemPrompt }, ...messages] : messages).map(m => ({ role: m.role, content: m.content })),
-      max_completion_tokens: outputBudget(options.maxTokens ?? 4096, reasoning)
-    };
-    if (options.temperature !== undefined && !reasoning) { body.temperature = options.temperature; }
-
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${this.apiKey}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(buildOpenAIBody(this.model, messages, options)),
       signal: AbortSignal.timeout(this.timeout)
     });
 
@@ -47,7 +62,7 @@ export class OpenAIProvider implements AIProvider {
     const data = await response.json() as {
       choices: Array<{ message: { content: string | null; refusal?: string | null }; finish_reason?: string }>;
       model: string;
-      usage: { prompt_tokens: number; completion_tokens: number };
+      usage: { prompt_tokens: number; completion_tokens: number; prompt_tokens_details?: { cached_tokens?: number } };
     };
     const choice = data.choices?.[0];
     if (choice?.message?.refusal) {
@@ -62,7 +77,8 @@ export class OpenAIProvider implements AIProvider {
       model: data.model,
       usage: {
         promptTokens: data.usage?.prompt_tokens ?? 0,
-        completionTokens: data.usage?.completion_tokens ?? 0
+        completionTokens: data.usage?.completion_tokens ?? 0,
+        cachedTokens: data.usage?.prompt_tokens_details?.cached_tokens ?? 0
       }
     };
   }
