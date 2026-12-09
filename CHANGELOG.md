@@ -15,6 +15,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Resilient fallback (`src/routing/resilience.ts`).** Provider errors are classified as transient (429/5xx/timeouts/network) vs permanent (401/403 auth, 400 invalid). `withRetry` applies bounded exponential backoff + full jitter and never retries permanent errors. `alpaquitay-ai.routing.fallback` = `off` | `retry` | `retry-switch`: the last also switches to another registered provider on persistent transient failure — **never crossing the privacy boundary** (local never falls back to cloud) and skipping deprecated models. Fallback/route events are logged to the *Alpaquitay AI* output channel (value-free).
 - **Settings → Task Routing** section: enable toggle, fallback policy and the three per-profile model pins. `AIProviderManager.getActive()` returns a routing facade when enabled, so every existing call site (chat, skills, panel) benefits without changes; `getLastPrivacyDisclosure` tracks the provider that actually served the call.
 - Provider metrics command: `Alpaquitay AI: Show Provider Metrics` dumps the summary and recent calls (latency, tokens, cache hits) to the output channel — the data source the router uses for health scoring.
+- **Per-profile output floor.** Route decisions carry `minOutputTokens`: `architect` calls get a 32,768-token output budget (raised over the configured default, never lowered) so long design/refactor generations aren't truncated — while `explore`/`code` keep the configured budget. A per-call explicit `maxTokens` always wins. `reasoning_effort` suggestions stay gated by each model's `reasoningEffort` capability, so Gemini 4 (thinking built in, `reasoningEffort: false`) is unaffected.
+
+### Fixed
+- `ResolveGate` test flakiness: fixed 60 ms sleeps replaced by `waitFor` polling on the real end state (task status + spec.md checkbox + quality evidence), removing false reds under full-suite CPU contention.
 
 ---
 

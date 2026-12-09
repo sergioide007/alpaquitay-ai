@@ -156,7 +156,7 @@ With `alpaquitay-ai.routing.enabled` (**Settings → Task Routing**), Alpaquitay
 - **code** — edits, diffs, tests, tool calls: balanced cost/quality/latency.
 - **architect** — design, multi-file refactors, long context: reasoning models with wide output.
 
-Selection is deterministic and privacy-first: local-only mode never routes to the cloud, deprecated models are skipped unless you pin them, and a sticky-provider bonus keeps prompt-cache prefixes warm within a phase. Per-profile pins (`routing.exploreModel` / `codeModel` / `architectModel`) accept `provider:model` or a bare model id.
+Selection is deterministic and privacy-first: local-only mode never routes to the cloud, deprecated models are skipped unless you pin them, and a sticky-provider bonus keeps prompt-cache prefixes warm within a phase. Per-profile pins (`routing.exploreModel` / `codeModel` / `architectModel`) accept `provider:model` or a bare model id. Each profile also carries a budget hint: `architect` calls get a 32,768-token output floor (raised over your configured `maxTokens`, never lowered — an explicit per-call `maxTokens` always wins), while `explore`/`code` keep your budget. `reasoning_effort` suggestions (`low`/`medium`/`high`) are only sent to models whose capabilities allow them, so Gemini 4's built-in thinking is unaffected.
 
 `alpaquitay-ai.routing.fallback` handles transient errors (429/5xx/timeouts): `retry` re-runs with exponential backoff + jitter on the same provider; `retry-switch` can move to another provider — **never** from local to cloud. Routing and fallback events are logged, value-free, to the *Alpaquitay AI* output channel, and the **Show Provider Metrics** command (`Ctrl+Shift+P`) dumps calls, latency and token totals.
 

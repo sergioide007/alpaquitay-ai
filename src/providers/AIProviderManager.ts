@@ -228,8 +228,8 @@ export class AIProviderManager {
       reasoningEffort: this.config.openaiReasoningEffort,
       ...options
     };
-    const { provider, reasoningEffort } = await this.resolveCallProvider(messages, merged);
-    const opts = reasoningEffort && !merged.reasoningEffort ? { ...merged, reasoningEffort } : merged;
+    const { provider, reasoningEffort, minOutputTokens } = await this.resolveCallProvider(messages, merged);
+    const opts = this.applyRouteHints(merged, { reasoningEffort, minOutputTokens }, options);
     return this.resilientCall(p => p.chat(messages, opts), provider);
   }
 
@@ -260,8 +260,8 @@ export class AIProviderManager {
         );
       }
       const probe: Message[] = [{ role: 'user', content: prompt }];
-      const { provider, reasoningEffort } = await this.resolveCallProvider(probe, merged);
-      const opts = reasoningEffort && !merged.reasoningEffort ? { ...merged, reasoningEffort } : merged;
+      const { provider, reasoningEffort, minOutputTokens } = await this.resolveCallProvider(probe, merged);
+      const opts = this.applyRouteHints(merged, { reasoningEffort, minOutputTokens }, options);
       return this.resilientCall(p => p.complete(prompt, opts), provider);
     };
 
@@ -340,7 +340,7 @@ export class AIProviderManager {
   private async resolveCallProvider(
     messages: Message[],
     options: ChatOptions
-  ): Promise<{ provider: AIProvider; reasoningEffort?: 'low' | 'medium' | 'high' }> {
+  ): Promise<{ provider: AIProvider; reasoningEffort?: 'low' | 'medium' | 'high'; minOutputTokens?: number }> {
     const active = this.activeProvider;
     if (!active || !this.config.routingEnabled) { return { provider: active! }; }
 
@@ -354,12 +354,38 @@ export class AIProviderManager {
       stickyProvider: active.type,
       candidates: this.routeCandidates(),
     });
+    // Profile hints apply even when the router keeps the active provider — e.g. the
+    // architect output floor and reasoning_effort suggestion are per-task, not per-switch.
+    const hints = decision
+      ? { reasoningEffort: decision.reasoningEffort, minOutputTokens: decision.minOutputTokens }
+      : {};
     if (!decision) { return { provider: active }; }
 
     const target = this.providers.get(decision.provider);
-    if (!target || target === active || !(await target.isAvailable())) { return { provider: active }; }
+    if (!target || target === active || !(await target.isAvailable())) { return { provider: active, ...hints }; }
     this.logRouting(`route ${profile}: ${active.type}/${active.modelName} → ${target.type}/${target.modelName} (${decision.reason})`);
-    return { provider: target, reasoningEffort: decision.reasoningEffort };
+    return { provider: target, ...hints };
+  }
+
+  /**
+   * Merge route hints into call options. A per-call explicit `maxTokens` always wins; the
+   * profile output floor only raises the configured default. `reasoningEffort` is suggested
+   * only when the user did not pin one — each body builder still gates it by capability.
+   */
+  private applyRouteHints(
+    merged: ChatOptions,
+    hints: { reasoningEffort?: 'low' | 'medium' | 'high'; minOutputTokens?: number },
+    callOptions?: ChatOptions
+  ): ChatOptions {
+    let opts = merged;
+    if (hints.reasoningEffort && !merged.reasoningEffort) {
+      opts = { ...opts, reasoningEffort: hints.reasoningEffort };
+    }
+    const floor = hints.minOutputTokens ?? 0;
+    if (floor > 0 && callOptions?.maxTokens === undefined && (opts.maxTokens ?? 0) < floor) {
+      opts = { ...opts, maxTokens: floor };
+    }
+    return opts;
   }
 
   /**

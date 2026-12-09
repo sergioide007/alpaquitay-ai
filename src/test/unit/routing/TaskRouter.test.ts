@@ -133,6 +133,18 @@ describe('selectModelForTask', () => {
   it('returns null with no viable candidates', () => {
     expect(selectModelForTask(req({ candidates: [] }))).toBeNull();
   });
+
+  it('carries the per-profile output floor: architect raises, explore/code do not', () => {
+    expect(selectModelForTask(req({ profile: 'architect', candidates: [SONNET] }))?.minOutputTokens).toBe(32_768);
+    expect(selectModelForTask(req({ profile: 'code', candidates: [SONNET] }))?.minOutputTokens).toBe(0);
+    expect(selectModelForTask(req({ profile: 'explore', candidates: [LOCAL] }))?.minOutputTokens).toBe(0);
+    // Manual override still inherits the profile floor.
+    expect(selectModelForTask(req({
+      profile: 'architect',
+      override: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+      candidates: [SONNET],
+    }))?.minOutputTokens).toBe(32_768);
+  });
 });
 
 describe('classifyTaskProfile', () => {

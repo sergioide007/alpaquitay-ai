@@ -38,7 +38,15 @@ async function build(runner: (cmd: string) => Run) {
   return { panel, posts, commands, root };
 }
 const chat = (posts: any[]) => posts.filter(p => p.type === 'chat-chunk').map(p => p.content).join('\n');
-const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+/** Poll until `cond` holds — fixed sleeps flake under full-suite CPU contention. */
+async function waitFor(cond: () => boolean | Promise<boolean>, timeoutMs = 5000): Promise<void> {
+  const start = Date.now();
+  for (;;) {
+    if (await cond()) { return; }
+    if (Date.now() - start > timeoutMs) { throw new Error('waitFor timed out'); }
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+}
 const ok: Run = { success: true, output: '' };
 
 describe('Resolve gate: the harness runs the next action itself', () => {
@@ -47,7 +55,14 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     // The card was blocked earlier: contract unverified + no evidence (the exact state of the report).
     t.panel._memory.set('config', 'dod-blockers:SPEC-001', JSON.stringify(['contrato platform sin verificar — corre `onboard` primero']), { tags: ['dod'] });
     await t.panel._handleResolveGate('SPEC-001');
-    await settle();
+    // The handler posts chat-done before its last spec.md/memory flushes settle — wait for
+    // the actual end state, not a fixed sleep.
+    await waitFor(async () => {
+      const spec = fs.readFileSync(path.join(t.root, 'spec.md'), 'utf-8');
+      const done = (await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-001')?.status === 'done';
+      return done && spec.includes('- [x] Crear la clase Foo')
+        && Boolean(t.panel._memory.get('config', 'quality:SPEC-001'));
+    });
 
     expect(t.commands).toEqual(['mvn -q package', 'mvn test']);
     expect(t.panel._memory.get('config', 'dod-blockers:SPEC-001')).toBeUndefined();
@@ -90,8 +105,7 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(t.posts.some(p => p.type === 'task-work-blocked')).toBe(true);
     healthy = true;
     await t.panel._handleResolveGate('SPEC-001');
-    await settle();
-    expect((await t.panel.specManager.load()).tasks[0].status).toBe('done');
+    await waitFor(async () => (await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-001')?.status === 'done');
     const lastWork = [...t.posts].reverse().find(p => String(p.type).startsWith('task-work-'));
     expect(lastWork.type).toBe('task-work-done');        // the webview drops the stale "DoD blocked" state
   });

@@ -55,6 +55,8 @@ export interface RouteDecision {
   reason: string;
   /** Suggested reasoning_effort for OpenAI-style reasoning models on this profile. */
   reasoningEffort: 'low' | 'medium' | 'high';
+  /** Output-token floor the caller should honor for this profile (0 = no raise). */
+  minOutputTokens: number;
 }
 
 /** Minimum recent calls before health metrics influence the score. */
@@ -68,6 +70,18 @@ const PROFILE_EFFORT: Record<TaskProfile, 'low' | 'medium' | 'high'> = {
   explore: 'low',
   code: 'medium',
   architect: 'high',
+};
+
+/**
+ * Minimum output budget per profile. Architect work (design docs, multi-file refactors)
+ * legitimately needs long generations; reasoning models also spend part of the budget on
+ * thinking tokens, so the floor is set well above REASONING_MIN_OUTPUT_TOKENS. Explore/code
+ * keep the caller's budget — they must stay cheap and fast.
+ */
+export const PROFILE_OUTPUT_FLOOR: Record<TaskProfile, number> = {
+  explore: 0,
+  code: 0,
+  architect: 32_768,
 };
 
 /** Hard filters applied before scoring. Returns the rejection reason or null. */
@@ -149,6 +163,7 @@ export function selectModelForTask(req: RouteRequest): RouteDecision | null {
           provider: ov.provider, model: ov.model,
           reason: `manual override for ${req.profile}`,
           reasoningEffort: PROFILE_EFFORT[req.profile],
+          minOutputTokens: PROFILE_OUTPUT_FLOOR[req.profile],
         };
       }
     }
@@ -169,6 +184,7 @@ export function selectModelForTask(req: RouteRequest): RouteDecision | null {
     model: best.model,
     reason: `${req.profile}: score ${best._score} (${viable.length} viable)`,
     reasoningEffort: PROFILE_EFFORT[req.profile],
+    minOutputTokens: PROFILE_OUTPUT_FLOOR[req.profile],
   };
 }
 
