@@ -115,6 +115,8 @@ export class MainPanel {
   private readonly _panel: vscode.WebviewPanel;
   private _disposables: vscode.Disposable[] = [];
   private _workedTasks = new Set<string>();
+  /** In-flight spec.md write from the done fast-path; awaitable by flows that must guarantee persisted state. */
+  private _lastSpecWrite: Promise<void> = Promise.resolve();
   private _fingerprinter!: WorkspaceFingerprinter;
   private _inbox!: IdeaInbox;
   private readonly _answerCache = new AnswerCache();
@@ -1151,6 +1153,9 @@ export class MainPanel {
       }
       thoughtStream.progress(sessionId, 'gate', 'Ejecutando build y tests');
       await this._handleTaskStatus(taskId, 'done');
+      // The done fast-path writes spec.md in the background — the gate must not report
+      // "verified" before that write lands, or the persisted state lags the UI.
+      await this._lastSpecWrite;
       const after = (await this.specManager.load()).tasks.find(t => t.id === taskId);
       const passed = !!after && (after.done || after.status === 'done');
       if (passed) {
@@ -1223,7 +1228,9 @@ export class MainPanel {
       if (doneTask) { doneTask.done = true; doneTask.status = 'done'; }
       this.specManager.setBoardStatus(taskId, 'done');
       this._post({ type: 'spec-data', data });
-      this.specManager.updateTaskDone(task, true).catch(() => { });
+      // Tracked, not awaited: the UI is already consistent; callers that need the persisted
+      // spec.md (resolve gate before chat-done) await _lastSpecWrite explicitly.
+      this._lastSpecWrite = this.specManager.updateTaskDone(task, true).catch(() => { });
       // Without this the card keeps the "DoD blocked" banner of an earlier attempt even though the gate passed.
       this._post({ type: 'task-work-done', taskId, title: task.title });
       this._trackDebt('done-verificado').catch(() => { });
