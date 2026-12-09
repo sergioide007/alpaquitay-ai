@@ -48,6 +48,41 @@ describe('SpecManager fail-safe (sin carpeta escribible)', () => {
     }
   });
 
+  it('serializes concurrent spec.md mutations so neither write clobbers the other', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alpaquitay-queue-'));
+    try {
+      const sm = new SpecManager(dir, config);
+      await sm.create('## Epic: Core\n- [ ] Task A\n- [ ] Task B\n');
+      const [a, b] = (await sm.load()).tasks;
+      // Both read-modify-write the same file; without the write queue the second
+      // read can snapshot pre-first-write content and lose Task A's checkbox.
+      await Promise.all([sm.updateTaskDone(a, true), sm.updateTaskDone(b, true)]);
+      const markdown = fs.readFileSync(path.join(dir, 'spec.md'), 'utf-8');
+      expect(markdown).toContain('- [x] Task A');
+      expect(markdown).toContain('- [x] Task B');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a rejected mutation does not poison the queue for later writes', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alpaquitay-queue-err-'));
+    try {
+      const sm = new SpecManager(dir, config);
+      await sm.create('## Epic: Core\n- [ ] Task A\n');
+      const task = (await sm.load()).tasks[0];
+      // Force a write failure mid-queue, then verify a subsequent mutation still lands.
+      const spy = jest.spyOn(sm as never as { _write: (m: string) => Promise<void> }, '_write')
+        .mockRejectedValueOnce(new Error('EIO'));
+      await expect(sm.updateTaskDone(task, true)).rejects.toThrow();
+      spy.mockRestore();
+      await sm.updateTaskDone(task, true);
+      expect(fs.readFileSync(path.join(dir, 'spec.md'), 'utf-8')).toContain('- [x] Task A');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('extracts task acceptance criteria and linked ADRs without consuming the next task', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alpaquitay-trace-'));
     try {

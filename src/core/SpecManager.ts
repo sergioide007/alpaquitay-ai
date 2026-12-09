@@ -11,11 +11,23 @@ const IGNORED_NAMES = new Set([
 
 export class SpecManager {
   private boardState = new Map<string, TaskStatus>();
+  /** Serializes every spec.md read-modify-write so concurrent callers can't clobber each other. */
+  private _writeQueue: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly workspaceRoot: string,
     private readonly config: AlpaquitayConfig
   ) {}
+
+  /**
+   * Run `op` after all previously enqueued mutations. The queue itself never rejects —
+   * each caller still receives its own operation's result/error.
+   */
+  private _enqueue<T>(op: () => Promise<T>): Promise<T> {
+    const run = this._writeQueue.then(op);
+    this._writeQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
 
   /**
    * Ruta absoluta del spec. Devuelve `''` cuando no hay carpeta de trabajo usable:
@@ -108,14 +120,16 @@ export class SpecManager {
   }
 
   async convertAndSave(sourcePath: string): Promise<void> {
-    const abs = path.isAbsolute(sourcePath)
-      ? sourcePath
-      : path.join(this.workspaceRoot, sourcePath);
-    const content = await fs.readFile(abs, 'utf-8');
-    // Normalize * [ ] / * [x] → - [ ] / - [x]
-    const normalized = content.replace(/^(\s*)\*\s+(\[[ x]\])/gim, '$1- $2');
-    await this._write(normalized);
-    this.boardState.clear();
+    return this._enqueue(async () => {
+      const abs = path.isAbsolute(sourcePath)
+        ? sourcePath
+        : path.join(this.workspaceRoot, sourcePath);
+      const content = await fs.readFile(abs, 'utf-8');
+      // Normalize * [ ] / * [x] → - [ ] / - [x]
+      const normalized = content.replace(/^(\s*)\*\s+(\[[ x]\])/gim, '$1- $2');
+      await this._write(normalized);
+      this.boardState.clear();
+    });
   }
 
   private _parse(markdown: string): SpecTask[] {
@@ -177,116 +191,132 @@ export class SpecManager {
   }
 
   async updateTaskDone(task: SpecTask, done: boolean): Promise<void> {
-    let markdown = '';
-    try {
-      markdown = await fs.readFile(this.specPath, 'utf-8');
-    } catch {
-      return;
-    }
-    const lines = markdown.split('\n');
-    const line = lines[task.lineIndex];
-    if (line !== undefined) {
-      lines[task.lineIndex] = line.replace(/\[[ x]\]/i, done ? '[x]' : '[ ]');
-      await this._write(lines.join('\n'));
-    }
+    return this._enqueue(async () => {
+      let markdown = '';
+      try {
+        markdown = await fs.readFile(this.specPath, 'utf-8');
+      } catch {
+        return;
+      }
+      const lines = markdown.split('\n');
+      const line = lines[task.lineIndex];
+      if (line !== undefined) {
+        lines[task.lineIndex] = line.replace(/\[[ x]\]/i, done ? '[x]' : '[ ]');
+        await this._write(lines.join('\n'));
+      }
+    });
   }
 
   async create(content: string): Promise<void> {
-    this.boardState.clear();
-    await this._write(content);
+    return this._enqueue(async () => {
+      this.boardState.clear();
+      await this._write(content);
+    });
   }
 
   async addTask(epicTitle: string, taskTitle: string): Promise<void> {
-    let markdown = '';
-    try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch {
-      markdown = `# Project\n\n## ${epicTitle}\n\n- [ ] ${taskTitle}\n`;
+    return this._enqueue(async () => {
+      let markdown = '';
+      try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch {
+        markdown = `# Project\n\n## ${epicTitle}\n\n- [ ] ${taskTitle}\n`;
+        await this._write(markdown);
+        return;
+      }
+      const lines = markdown.split('\n');
+      let epicLineIdx = -1;
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(/^(#{1,6})\s+(.+)/);
+        if (m) {
+          const name = m[2].trim().replace(/^Epic:\s*/i, '').trim();
+          if (name === epicTitle || m[2].trim() === epicTitle) { epicLineIdx = i; break; }
+        }
+      }
+      if (epicLineIdx < 0) {
+        markdown = markdown.trimEnd() + `\n\n## ${epicTitle}\n\n- [ ] ${taskTitle}\n`;
+      } else {
+        let lastTaskLine = epicLineIdx;
+        for (let i = epicLineIdx + 1; i < lines.length; i++) {
+          if (/^#{1,6}\s+/.test(lines[i])) break;
+          if (/^\s*[-*]\s+\[[ x]\]/i.test(lines[i])) lastTaskLine = i;
+        }
+        lines.splice(lastTaskLine + 1, 0, `- [ ] ${taskTitle}`);
+        markdown = lines.join('\n');
+      }
+      this.boardState.clear();
       await this._write(markdown);
-      return;
-    }
-    const lines = markdown.split('\n');
-    let epicLineIdx = -1;
-    for (let i = 0; i < lines.length; i++) {
-      const m = lines[i].match(/^(#{1,6})\s+(.+)/);
-      if (m) {
-        const name = m[2].trim().replace(/^Epic:\s*/i, '').trim();
-        if (name === epicTitle || m[2].trim() === epicTitle) { epicLineIdx = i; break; }
-      }
-    }
-    if (epicLineIdx < 0) {
-      markdown = markdown.trimEnd() + `\n\n## ${epicTitle}\n\n- [ ] ${taskTitle}\n`;
-    } else {
-      let lastTaskLine = epicLineIdx;
-      for (let i = epicLineIdx + 1; i < lines.length; i++) {
-        if (/^#{1,6}\s+/.test(lines[i])) break;
-        if (/^\s*[-*]\s+\[[ x]\]/i.test(lines[i])) lastTaskLine = i;
-      }
-      lines.splice(lastTaskLine + 1, 0, `- [ ] ${taskTitle}`);
-      markdown = lines.join('\n');
-    }
-    this.boardState.clear();
-    await this._write(markdown);
+    });
   }
 
   async updateTaskTitle(taskId: string, newTitle: string): Promise<void> {
-    let markdown = '';
-    try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch { return; }
-    const lines = markdown.split('\n');
-    const task = this._parse(markdown).find(t => t.id === taskId);
-    if (!task || lines[task.lineIndex] === undefined) return;
-    lines[task.lineIndex] = lines[task.lineIndex].replace(/(\[[ x]\]\s*)(.+)$/, `$1${newTitle}`);
-    await this._write(lines.join('\n'));
+    return this._enqueue(async () => {
+      let markdown = '';
+      try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch { return; }
+      const lines = markdown.split('\n');
+      const task = this._parse(markdown).find(t => t.id === taskId);
+      if (!task || lines[task.lineIndex] === undefined) return;
+      lines[task.lineIndex] = lines[task.lineIndex].replace(/(\[[ x]\]\s*)(.+)$/, `$1${newTitle}`);
+      await this._write(lines.join('\n'));
+    });
   }
 
   async deleteTask(taskId: string): Promise<void> {
-    let markdown = '';
-    try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch { return; }
-    const lines = markdown.split('\n');
-    const task = this._parse(markdown).find(t => t.id === taskId);
-    if (!task) return;
-    lines.splice(task.lineIndex, 1);
-    this.boardState.delete(taskId);
-    await this._write(lines.join('\n'));
+    return this._enqueue(async () => {
+      let markdown = '';
+      try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch { return; }
+      const lines = markdown.split('\n');
+      const task = this._parse(markdown).find(t => t.id === taskId);
+      if (!task) return;
+      lines.splice(task.lineIndex, 1);
+      this.boardState.delete(taskId);
+      await this._write(lines.join('\n'));
+    });
   }
 
   async addEpic(epicTitle: string): Promise<void> {
-    let markdown = '';
-    try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch { markdown = `# Project\n`; }
-    markdown = markdown.trimEnd() + `\n\n## ${epicTitle}\n\n- [ ] Define tasks for this epic\n`;
-    this.boardState.clear();
-    await this._write(markdown);
+    return this._enqueue(async () => {
+      let markdown = '';
+      try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch { markdown = `# Project\n`; }
+      markdown = markdown.trimEnd() + `\n\n## ${epicTitle}\n\n- [ ] Define tasks for this epic\n`;
+      this.boardState.clear();
+      await this._write(markdown);
+    });
   }
 
   async updateEpicTitle(oldTitle: string, newTitle: string): Promise<void> {
-    let markdown = '';
-    try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch { return; }
-    const lines = markdown.split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      const m = lines[i].match(/^(#{1,6}\s+)(.+)/);
-      if (m) {
-        const name = m[2].trim().replace(/^Epic:\s*/i, '').trim();
-        if (name === oldTitle || m[2].trim() === oldTitle) { lines[i] = m[1] + newTitle; break; }
+    return this._enqueue(async () => {
+      let markdown = '';
+      try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch { return; }
+      const lines = markdown.split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(/^(#{1,6}\s+)(.+)/);
+        if (m) {
+          const name = m[2].trim().replace(/^Epic:\s*/i, '').trim();
+          if (name === oldTitle || m[2].trim() === oldTitle) { lines[i] = m[1] + newTitle; break; }
+        }
       }
-    }
-    this.boardState.clear();
-    await this._write(lines.join('\n'));
+      this.boardState.clear();
+      await this._write(lines.join('\n'));
+    });
   }
 
   async deleteEpic(epicTitle: string): Promise<void> {
-    let markdown = '';
-    try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch { return; }
-    const lines = markdown.split('\n');
-    let epicStart = -1, epicEnd = lines.length;
-    for (let i = 0; i < lines.length; i++) {
-      const m = lines[i].match(/^(#{1,6})\s+(.+)/);
-      if (m) {
-        if (epicStart >= 0) { epicEnd = i; break; }
-        const name = m[2].trim().replace(/^Epic:\s*/i, '').trim();
-        if (name === epicTitle || m[2].trim() === epicTitle) epicStart = i;
+    return this._enqueue(async () => {
+      let markdown = '';
+      try { markdown = await fs.readFile(this.specPath, 'utf-8'); } catch { return; }
+      const lines = markdown.split('\n');
+      let epicStart = -1, epicEnd = lines.length;
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(/^(#{1,6})\s+(.+)/);
+        if (m) {
+          if (epicStart >= 0) { epicEnd = i; break; }
+          const name = m[2].trim().replace(/^Epic:\s*/i, '').trim();
+          if (name === epicTitle || m[2].trim() === epicTitle) epicStart = i;
+        }
       }
-    }
-    if (epicStart < 0) return;
-    lines.splice(epicStart, epicEnd - epicStart);
-    this.boardState.clear();
-    await this._write(lines.join('\n'));
+      if (epicStart < 0) return;
+      lines.splice(epicStart, epicEnd - epicStart);
+      this.boardState.clear();
+      await this._write(lines.join('\n'));
+    });
   }
 }
