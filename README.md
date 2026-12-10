@@ -44,6 +44,8 @@ Alpaquitay AI turns VS Code into a complete **harness-driven development environ
 
 **Website:** [specsolid.com](https://www.specsolid.com) · **Book:** [Código Sintético](https://codigosintetico.specsolid.com) (Spanish) · [*Synthetic Code*](https://info-codigo-sintetico.specsolid.com/en/) (English) · **Videos:** [YouTube @codigosinteticolibro](https://www.youtube.com/@codigosinteticolibro) (Spanish)
 
+If Alpaquitay is useful to you, a ⭐ [star on GitHub](https://github.com/sergioide007/alpaquitay-ai/stargazers) helps others find it.
+
 ---
 
 ## Guided flow in the Hub
@@ -1104,16 +1106,19 @@ const best = registry.findByUseCase('design a RAG pipeline');
 
 ## Why Alpaquitay?
 
-| Feature | Alpaquitay | GitHub Copilot | ChatGPT |
-|---------|-----------|----------------|---------|
-| Works offline (Ollama/LM Studio) | ✅ | ❌ | ❌ |
-| Privacy-first (no servers) | ✅ | ❌ | ❌ |
-| SDLC with executable gates | ✅ | ❌ | ❌ |
-| DORA metrics from git | ✅ | ❌ | ❌ |
-| Debt tracking | ✅ | ❌ | ❌ |
-| Diff-first writes (review before apply) | ✅ | ❌ | ❌ |
-| Legacy project support (no `src/` assumption) | ✅ | ⚠️ | ⚠️ |
-| Open source (MIT) | ✅ | ❌ | ❌ |
+| Feature | Alpaquitay | GitHub Copilot | Cursor / Windsurf | Continue / Cline |
+|---------|-----------|----------------|---------|-----------------|
+| Runs fully on-device (Qwen2.5-Coder, WebGPU) | ✅ | ❌ | ❌ | ❌ |
+| Works offline with Ollama / LM Studio | ✅ | ❌ | ❌ | ✅ |
+| Bring your own key — 9 providers, direct API | ✅ | ❌ | ⚠️ | ✅ |
+| Spec-driven workflow (`spec.md` → tasks) | ✅ | ❌ | ❌ | ⚠️ |
+| Executable SDLC gates & DoD evidence | ✅ | ❌ | ❌ | ❌ |
+| DORA metrics & tech-debt tracking | ✅ | ❌ | ❌ | ❌ |
+| Diff-first writes (approve before apply) | ✅ | ⚠️ | ⚠️ | ⚠️ |
+| Inline autocomplete while typing | ❌ | ✅ | ✅ | ⚠️ |
+| Open source (MIT) | ✅ | ❌ | ❌ | ✅ |
+
+**Honest positioning:** Alpaquitay is not an autocomplete tool — if ghost-text completions are what you need, pair it with Copilot or Cursor. Choose Alpaquitay when the work is *planned*: spec-driven tasks, reviewable diffs, verified gates, and providers you control — including a model that never leaves your GPU.
 
 ---
 
