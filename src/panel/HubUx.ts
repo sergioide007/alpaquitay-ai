@@ -218,6 +218,8 @@ kbd{font:11px var(--mono);padding:1px 6px;border:1px solid var(--border-strong);
 .hux-chip:disabled{opacity:.45;cursor:not-allowed}
 .hux-chip:disabled:hover{color:var(--muted-lt);border-color:var(--border);background:var(--bg2)}
 .hux-starters{display:flex;flex-direction:column;gap:6px;margin-top:12px;width:min(300px,92%)}
+.hux-starters .hux-star{margin-top:2px;align-self:flex-start;background:none;border:none;color:var(--muted);font:500 11.5px var(--sans);cursor:pointer;padding:4px 2px;text-align:left}
+.hux-starters .hux-star:hover{color:var(--signal);background:none;border:none}
 .hux-starters button{text-align:left;padding:9px 12px;border-radius:var(--radius);border:1px solid var(--border);background:var(--bg2);color:var(--text);font:500 12.5px var(--sans);cursor:pointer;transition:border-color .12s,background .12s}
 .hux-starters button:hover{border-color:rgba(0,229,160,.45);background:var(--bg3)}
 
@@ -562,6 +564,14 @@ huxSetText(document.getElementById('huxPalKbd'), huxIsMac ? 'Cmd K' : 'Ctrl K');
     });
     box.appendChild(b);
   });
+  var star = document.createElement('button');
+  star.type = 'button';
+  star.className = 'hux-star';
+  star.textContent = 'Star Alpaquitay on GitHub';
+  star.addEventListener('click', function () {
+    vscode.postMessage({ type: 'open-link', url: 'https://github.com/sergioide007/alpaquitay-ai' });
+  });
+  box.appendChild(star);
   empty.appendChild(box);
   chatInput.placeholder = 'Ask or describe a task\u2026';
 })();
