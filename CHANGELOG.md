@@ -8,6 +8,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.12.0] — 2026-12-10
+
+### Added
+- **Activity Bar sidebar (`src/panel/SidebarProvider.ts`).** New `alpaquitay-ai` views container with a compact `Alpaquitay Hub` webview: active provider/model status, spec progress bar (done/total tasks from `spec.md`), a one-click Hub launcher and quick actions for all core commands (new spec, generate, validate, PR verify, local model spec, live changes, provider setup, metrics). Webview commands are restricted to an allowlist and refreshed on provider init and configuration changes. Ships with `resources/activitybar-icon.svg` and unit tests for `_collectState`/message handling.
+
+---
+
 ## [3.11.0] — 2026-12-09
 
 ### Added

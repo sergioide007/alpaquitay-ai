@@ -19,6 +19,7 @@ import { GenerateFromSpecSkill } from './skills/built-in/GenerateFromSpecSkill';
 import { ValidateAgainstSpecSkill } from './skills/built-in/ValidateAgainstSpecSkill';
 import { SPEC_TEMPLATES } from './prompts/SpecTemplates';
 import { MainPanel } from './panel/MainPanel';
+import { SidebarProvider } from './panel/SidebarProvider';
 import { SpecManager } from './core/SpecManager';
 import { GitIntegration } from './core/GitIntegration';
 import { LocalEngineHost } from './local/LocalEngineHost';
@@ -79,7 +80,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     privacy.recordEvent('command.open');
   };
 
+  const sidebarProvider = new SidebarProvider(context.extensionUri, aiManager, specManager, () => {
+    if (!MainPanel.current) { openHub(); }
+    MainPanel.current?.activateChangesTab();
+  });
+
   context.subscriptions.push(
+    sidebarProvider,
+    vscode.window.registerWebviewViewProvider(SidebarProvider.viewId, sidebarProvider),
     vscode.commands.registerCommand('alpaquitay-ai.open', openHub),
 
     vscode.commands.registerCommand('alpaquitay-ai.showMenu', async () => {
@@ -143,6 +151,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.window.showInformationMessage('Alpaquitay AI: API key guardada en OS keychain.');
       }
       MainPanel.current?.refreshProviders();
+      void sidebarProvider.refresh();
     }),
 
     vscode.commands.registerCommand('alpaquitay-ai.providerMetrics', () => {
@@ -361,16 +370,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   } catch { /* silent */ }
 
   // Initialize AI providers and show consent dialog in the background.
-  initAsync(aiManager, privacy);
+  initAsync(aiManager, privacy, sidebarProvider);
   vscode.window.setStatusBarMessage('$(comment-discussion) Alpaquitay Hub listo — Ctrl+Shift+A (menú) · Ctrl+Alt+A (hub)', 5000);
 }
 
 async function initAsync(
   aiManager: AIProviderManager,
-  privacy: PrivacyManager
+  privacy: PrivacyManager,
+  sidebarProvider?: SidebarProvider
 ): Promise<void> {
   try {
     await aiManager.initialize();
+    await sidebarProvider?.refresh();
     await privacy.promptConsentIfNeeded();
   } catch {
     // Silent — init errors don't block the extension
