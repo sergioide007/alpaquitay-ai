@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Manual contents">
-  <p class="side-title">User manual <span class="ver">v3.12.0</span></p>
+  <p class="side-title">User manual <span class="ver">v3.13.0</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Home</a></li>
 <li><a href="../installation/"><span class="n">01</span>Installation and first steps</a></li>
@@ -62,7 +62,7 @@
 <p class="kicker">Chapter 02</p>
 <h1 id="ai-providers-and-privacy">AI providers and privacy</h1>
 <p>Alpaquitay has no cloud model of its own and never routes your data through a server of its own. You choose who answers: a model on your machine, or a cloud API that the extension calls directly.</p>
-<h2 id="the-nine-providers">The nine providers</h2>
+<h2 id="the-twelve-providers">The twelve providers</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -137,6 +137,27 @@
 <td>API pricing</td>
 <td>API key in the OS keychain. OpenAI-compatible endpoint (Coding Plan URL supported).</td>
 </tr>
+<tr>
+<td><strong>OpenRouter</strong></td>
+<td>OpenRouter cloud</td>
+<td>Direct call, through the privacy boundary</td>
+<td><strong>Free</strong> (<code>:free</code> models, rate-limited)</td>
+<td>API key in the OS keychain. OpenAI-compatible endpoint.</td>
+</tr>
+<tr>
+<td><strong>GitHub Models</strong></td>
+<td>GitHub cloud</td>
+<td>Direct call, through the privacy boundary</td>
+<td><strong>Free</strong> (rate-limited per model)</td>
+<td>Your GitHub PAT in the OS keychain. OpenAI-compatible endpoint.</td>
+</tr>
+<tr>
+<td><strong>Cloudflare Workers AI</strong></td>
+<td>Cloudflare cloud</td>
+<td>Direct call, through the privacy boundary</td>
+<td><strong>Free</strong> (10,000 neurons/day)</td>
+<td>API token in the keychain + Account ID in the base URL. OpenAI-compatible endpoint.</td>
+</tr>
 </tbody>
 </table></div>
 <figure class="video">
@@ -155,8 +176,11 @@
 <li>Gemini (only if you stored its key)</li>
 <li>Kimi (only if you stored its key)</li>
 <li>Z.ai / Zhipu GLM (only if you stored its key)</li>
+<li>OpenRouter (only if you stored its key)</li>
+<li>GitHub Models (only if you stored its key)</li>
+<li>Cloudflare Workers AI (only if you stored its key)</li>
 </ol>
-<p>In short: <strong>local first</strong>. If you prefer a specific one, set it in <code>preferredProvider</code> (<code>ollama</code>, <code>lmstudio</code>, <code>local-wasm</code>, <code>anthropic</code>, <code>openai</code>, <code>qwen</code>, <code>gemini</code>, <code>kimi</code> or <code>zhipu</code>); if it is not available, the order above applies. You can also switch models at any time with the selector in the Hub header.</p>
+<p>In short: <strong>local first</strong>. If you prefer a specific one, set it in <code>preferredProvider</code> (<code>ollama</code>, <code>lmstudio</code>, <code>local-wasm</code>, <code>anthropic</code>, <code>openai</code>, <code>qwen</code>, <code>gemini</code>, <code>kimi</code>, <code>zhipu</code>, <code>openrouter</code>, <code>github-models</code> or <code>workers-ai</code>); if it is not available, the order above applies. You can also switch models at any time with the selector in the Hub header.</p>
 <h2 id="connecting-a-local-model">Connecting a local model</h2>
 <h3 id="ollama">Ollama</h3>
 <div class="code" data-lang="Bash"><pre><code class="language-bash"># Install Ollama from https://ollama.com, then:
@@ -359,6 +383,16 @@ ollama pull qwen4:35b-a3b     # first open Qwen4: MoE ~3B active, 1M context —
 </tr>
 </tbody>
 </table></div>
+<h3 id="free-tier-providers">Free-tier providers</h3>
+<p>Three more OpenAI-compatible providers, all at <strong>$0</strong> for trying the harness. They go through the same privacy boundary and redaction as the paid cloud providers:</p>
+<ol>
+<li><strong>OpenRouter</strong> — create a key at <a href="https://openrouter.ai/keys" rel="noopener">openrouter.ai/keys</a> and paste it via <strong>Configure AI Provider → OpenRouter (free tier)</strong>. Models ending in <code>:free</code> use the free tier with a daily rate limit. Default <code>meta-llama/llama-3.3-70b-instruct:free</code>; any <code>provider/model:free</code> id works in <code>alpaquitay-ai.openrouter.model</code>.</li>
+<li><strong>GitHub Models</strong> — use your <strong>GitHub PAT</strong> as the key (nothing else needed). Models like <code>openai/gpt-5-mini</code> (default), <code>openai/gpt-5</code>, <code>deepseek/DeepSeek-V3-0324</code> or <code>meta/Llama-3.3-70B-Instruct</code>. Rate-limited per model.</li>
+<li><strong>Cloudflare Workers AI</strong> — create an API token with the <strong>Workers AI</strong> permission in the Cloudflare dashboard and find your <strong>Account ID</strong> (Workers &amp; Pages → your account). Paste the key via <strong>Configure AI Provider → Cloudflare Workers AI</strong> and set <code>alpaquitay-ai.workers-ai.baseUrl</code> to <code>https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1</code>. 10,000 neurons/day on the free tier.</li>
+</ol>
+<aside class="callout callout-warning"><p class="callout-title">Warning</p>
+<p>Free tiers are for trying things out, not for production: they are rate-limited and the upstream provider's data terms differ per service. OpenRouter may log or train on prompts sent to <code>:free</code> endpoints; GitHub Models retains requests briefly for abuse monitoring; Workers AI consumes your Cloudflare account quota. Each model's privacy note is shown in <strong>Settings → AI Provider</strong> when selected, and the privacy boundary's redaction still applies before anything leaves your machine.</p>
+</aside>
 <h3 id="task-routing-and-fallback">Task routing and fallback</h3>
 <p>With <code>alpaquitay-ai.routing.enabled</code> (<strong>Settings → Task Routing</strong>), Alpaquitay chooses the model per task instead of pinning one provider:</p>
 <ul>
@@ -427,14 +461,14 @@ ollama pull qwen4:35b-a3b     # first open Qwen4: MoE ~3B active, 1M context —
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/en/02-providers.md">Suggest an improvement to this page</a>
-  <span>Manual for Alpaquitay AI 3.12.0 · MIT</span>
+  <span>Manual for Alpaquitay AI 3.13.0 · MIT</span>
 </div>
 <nav class="pager" aria-label="Chapters">
 <a class="prev" href="../installation/"><span>Previous</span>Installation and first steps</a>
 <a class="next" href="../harness/"><span>Next</span>How the harness thinks</a>
 </nav>
 </article>
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#the-nine-providers">The nine providers</a></li><li class="l2"><a href="#how-auto-mode-chooses">How auto mode chooses</a></li><li class="l2"><a href="#connecting-a-local-model">Connecting a local model</a></li><li class="l3"><a href="#ollama">Ollama</a></li><li class="l3"><a href="#lm-studio">LM Studio</a></li><li class="l3"><a href="#small-models">Small models</a></li><li class="l2"><a href="#connecting-anthropic-or-openai">Connecting Anthropic or OpenAI</a></li><li class="l3"><a href="#connecting-qwen-alibaba-cloud-model-studio">Connecting Qwen (Alibaba Cloud Model Studio)</a></li><li class="l3"><a href="#connecting-gemini-google-ai-studio">Connecting Gemini (Google AI Studio)</a></li><li class="l3"><a href="#connecting-kimi-moonshot-ai-and-z-ai-zhipu-glm">Connecting Kimi (Moonshot AI) and Z.ai / Zhipu GLM</a></li><li class="l3"><a href="#task-routing-and-fallback">Task routing and fallback</a></li><li class="l2"><a href="#the-privacy-boundary">The privacy boundary</a></li><li class="l2"><a href="#telemetry">Telemetry</a></li><li class="l2"><a href="#global-model-settings">Global model settings</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#the-twelve-providers">The twelve providers</a></li><li class="l2"><a href="#how-auto-mode-chooses">How auto mode chooses</a></li><li class="l2"><a href="#connecting-a-local-model">Connecting a local model</a></li><li class="l3"><a href="#ollama">Ollama</a></li><li class="l3"><a href="#lm-studio">LM Studio</a></li><li class="l3"><a href="#small-models">Small models</a></li><li class="l2"><a href="#connecting-anthropic-or-openai">Connecting Anthropic or OpenAI</a></li><li class="l3"><a href="#connecting-qwen-alibaba-cloud-model-studio">Connecting Qwen (Alibaba Cloud Model Studio)</a></li><li class="l3"><a href="#connecting-gemini-google-ai-studio">Connecting Gemini (Google AI Studio)</a></li><li class="l3"><a href="#connecting-kimi-moonshot-ai-and-z-ai-zhipu-glm">Connecting Kimi (Moonshot AI) and Z.ai / Zhipu GLM</a></li><li class="l3"><a href="#free-tier-providers">Free-tier providers</a></li><li class="l3"><a href="#task-routing-and-fallback">Task routing and fallback</a></li><li class="l2"><a href="#the-privacy-boundary">The privacy boundary</a></li><li class="l2"><a href="#telemetry">Telemetry</a></li><li class="l2"><a href="#global-model-settings">Global model settings</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>

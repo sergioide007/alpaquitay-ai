@@ -60,7 +60,7 @@ import { HierarchicalMemory } from '../core/HierarchicalMemory';
 import { WebviewMessage, ModelOption, TaskStatus, SkillContext, SpecTask, ProviderType, ArchDiagram, ArchDiagramPatch, ArchNode, ArchEdge, ArchNodeType, AIProvider } from '../core/interfaces';
 import { thoughtStream } from '../core/harness/AgentThoughtStream';
 import { AlpaquitayConfig } from '../core/config';
-import { MODEL_CATALOG, catalogJson, getModelCapabilities, DEFAULT_ANTHROPIC_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_KIMI_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_QWEN_MODEL, DEFAULT_ZHIPU_MODEL } from '../core/ModelCatalog';
+import { MODEL_CATALOG, catalogJson, getModelCapabilities, DEFAULT_ANTHROPIC_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_GITHUB_MODELS_MODEL, DEFAULT_KIMI_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_OPENROUTER_MODEL, DEFAULT_QWEN_MODEL, DEFAULT_WORKERS_AI_MODEL, DEFAULT_ZHIPU_MODEL } from '../core/ModelCatalog';
 
 const PATH_SKILLS = new Set(['create-file', 'refactor', 'generate-tests']);
 const SPEC_SKILLS = new Set(['generate-from-spec', 'validate-against-spec']);
@@ -349,6 +349,9 @@ export class MainPanel {
           gemini: this.config.geminiModel,
           kimi: this.config.kimiModel,
           zhipu: this.config.zhipuModel,
+          openrouter: this.config.openrouterModel,
+          'github-models': this.config.githubModelsModel,
+          'workers-ai': this.config.workersAiModel,
         };
         const activeModelId = cloudModels[info.type] ?? catalog[0].id;
         for (const m of catalog) {
@@ -3012,6 +3015,15 @@ export class MainPanel {
         // Z.ai / Zhipu GLM
         zhipuModel: cfg.get('zhipu.model', DEFAULT_ZHIPU_MODEL),
         zhipuBaseUrl: cfg.get('zhipu.baseUrl', 'https://api.z.ai/api/paas/v4'),
+        // OpenRouter (free tier)
+        openrouterModel: cfg.get('openrouter.model', DEFAULT_OPENROUTER_MODEL),
+        openrouterBaseUrl: cfg.get('openrouter.baseUrl', 'https://openrouter.ai/api/v1'),
+        // GitHub Models (free tier)
+        githubModelsModel: cfg.get('github-models.model', DEFAULT_GITHUB_MODELS_MODEL),
+        githubModelsBaseUrl: cfg.get('github-models.baseUrl', 'https://models.github.ai/inference'),
+        // Cloudflare Workers AI (free tier)
+        workersAiModel: cfg.get('workers-ai.model', DEFAULT_WORKERS_AI_MODEL),
+        workersAiBaseUrl: cfg.get('workers-ai.baseUrl', 'https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1'),
         openaiReasoningEffort: cfg.get('openai.reasoningEffort', ''),
         // Task routing
         routingEnabled: cfg.get('routing.enabled', false),
@@ -3063,6 +3075,12 @@ export class MainPanel {
     await set('kimi.baseUrl', settings.kimiBaseUrl);
     await set('zhipu.model', settings.zhipuModel);
     await set('zhipu.baseUrl', settings.zhipuBaseUrl);
+    await set('openrouter.model', settings.openrouterModel);
+    await set('openrouter.baseUrl', settings.openrouterBaseUrl);
+    await set('github-models.model', settings.githubModelsModel);
+    await set('github-models.baseUrl', settings.githubModelsBaseUrl);
+    await set('workers-ai.model', settings.workersAiModel);
+    await set('workers-ai.baseUrl', settings.workersAiBaseUrl);
     await set('openai.reasoningEffort', settings.openaiReasoningEffort || undefined);
     await set('routing.enabled', settings.routingEnabled);
     await set('routing.fallback', settings.routingFallback);
@@ -3202,7 +3220,7 @@ export class MainPanel {
   private _watchProviderSettings(): void {
     let timer: NodeJS.Timeout | undefined;
     const sub = vscode.workspace.onDidChangeConfiguration(e => {
-      const relevant = ['localEngine', 'preferredProvider', 'ollama', 'lmstudio', 'anthropic', 'openai', 'qwen', 'gemini', 'kimi', 'zhipu', 'routing']
+      const relevant = ['localEngine', 'preferredProvider', 'ollama', 'lmstudio', 'anthropic', 'openai', 'qwen', 'gemini', 'kimi', 'zhipu', 'openrouter', 'github-models', 'workers-ai', 'routing']
         .some(k => e.affectsConfiguration(`alpaquitay-ai.${k}`));
       if (!relevant) { return; }
       if (timer) { clearTimeout(timer); }
@@ -3924,6 +3942,9 @@ ${DOCS_HTML}
           <button class="ptab" data-p="gemini">Gemini</button>
           <button class="ptab" data-p="kimi">Kimi</button>
           <button class="ptab" data-p="zhipu">Z.ai GLM</button>
+          <button class="ptab" data-p="openrouter">OpenRouter</button>
+          <button class="ptab" data-p="github-models">GitHub Models</button>
+          <button class="ptab" data-p="workers-ai">Workers AI</button>
           <button class="ptab" data-p="ollama">Ollama</button>
           <button class="ptab" data-p="lmstudio">LM Studio</button>
         </div>
@@ -3939,6 +3960,9 @@ ${DOCS_HTML}
             <option value="gemini">Gemini (AI Studio)</option>
             <option value="kimi">Moonshot Kimi</option>
             <option value="zhipu">Z.ai / Zhipu GLM</option>
+            <option value="openrouter">OpenRouter (free tier)</option>
+            <option value="github-models">GitHub Models (free tier)</option>
+            <option value="workers-ai">Cloudflare Workers AI (free tier)</option>
           </select></div>
         </div>
 
@@ -4068,6 +4092,63 @@ ${DOCS_HTML}
             <div class="setting-ctrl"><input class="si si-wide" id="s-zhipu-baseUrl" type="text" placeholder="https://api.z.ai/api/paas/v4"></div>
           </div>
           <div class="setting-note">API key is stored in OS keychain. Use <strong>Ctrl+Alt+A &gt; Configure AI Provider</strong> to set it.</div>
+        </div>
+
+        <!-- OpenRouter (free tier models with :free suffix) -->
+        <div id="ps-openrouter" class="ps-section" style="display:none">
+          <div class="setting-note">Free tier: pick a model ending in <code>:free</code>. Rate-limited; the upstream provider may log or train on prompts per its own terms.</div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Model</div><div class="setting-desc" id="openrouter-model-desc">context</div></div>
+            <div class="setting-ctrl"><select class="si si-wide" id="s-openrouter-model"></select></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Max output tokens</div><div class="setting-desc">Overrides global limit for this provider</div></div>
+            <div class="setting-ctrl"><input class="si" id="s-openrouter-maxTokens" type="number" min="256" max="131072" step="256" value="4096"></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Base URL</div><div class="setting-desc">OpenAI-compatible endpoint</div></div>
+            <div class="setting-ctrl"><input class="si si-wide" id="s-openrouter-baseUrl" type="text" placeholder="https://openrouter.ai/api/v1"></div>
+          </div>
+          <div class="setting-note" id="openrouter-privacy-note" style="display:none"></div>
+          <div class="setting-note">API key is stored in OS keychain (openrouter.ai/keys). Use <strong>Ctrl+Alt+A &gt; Configure AI Provider</strong> to set it.</div>
+        </div>
+
+        <!-- GitHub Models (free tier, PAT auth) -->
+        <div id="ps-github-models" class="ps-section" style="display:none">
+          <div class="setting-note">Free tier with a GitHub PAT. Rate-limited per model; prompts are retained briefly for abuse monitoring, not used for training.</div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Model</div><div class="setting-desc" id="github-models-model-desc">context</div></div>
+            <div class="setting-ctrl"><select class="si si-wide" id="s-github-models-model"></select></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Max output tokens</div><div class="setting-desc">Overrides global limit for this provider</div></div>
+            <div class="setting-ctrl"><input class="si" id="s-github-models-maxTokens" type="number" min="256" max="131072" step="256" value="4096"></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Base URL</div><div class="setting-desc">OpenAI-compatible inference endpoint</div></div>
+            <div class="setting-ctrl"><input class="si si-wide" id="s-github-models-baseUrl" type="text" placeholder="https://models.github.ai/inference"></div>
+          </div>
+          <div class="setting-note" id="github-models-privacy-note" style="display:none"></div>
+          <div class="setting-note">API key is your GitHub PAT, stored in OS keychain. Use <strong>Ctrl+Alt+A &gt; Configure AI Provider</strong> to set it.</div>
+        </div>
+
+        <!-- Cloudflare Workers AI (free tier, account-scoped) -->
+        <div id="ps-workers-ai" class="ps-section" style="display:none">
+          <div class="setting-note">Free tier: 10,000 neurons/day on your Cloudflare account. Put your Account ID in the Base URL and an API token with Workers AI permission as the key.</div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Model</div><div class="setting-desc" id="workers-ai-model-desc">context</div></div>
+            <div class="setting-ctrl"><select class="si si-wide" id="s-workers-ai-model"></select></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Max output tokens</div><div class="setting-desc">Overrides global limit for this provider</div></div>
+            <div class="setting-ctrl"><input class="si" id="s-workers-ai-maxTokens" type="number" min="256" max="131072" step="256" value="4096"></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-lbl"><div class="setting-name">Base URL</div><div class="setting-desc">Replace YOUR_ACCOUNT_ID with your Cloudflare Account ID</div></div>
+            <div class="setting-ctrl"><input class="si si-wide" id="s-workers-ai-baseUrl" type="text" placeholder="https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1"></div>
+          </div>
+          <div class="setting-note" id="workers-ai-privacy-note" style="display:none"></div>
+          <div class="setting-note">API token is stored in OS keychain. Use <strong>Ctrl+Alt+A &gt; Configure AI Provider</strong> to set it.</div>
         </div>
 
         <!-- Ollama -->
@@ -4861,7 +4942,7 @@ function showSkillResult(msg) {
 }
 // -- Provider tabs -----------------------------------------------------------
 (function(){
-  const PROVIDERS=['local-wasm','anthropic','openai','qwen','gemini','kimi','zhipu','ollama','lmstudio'];
+  const PROVIDERS=['local-wasm','anthropic','openai','qwen','gemini','kimi','zhipu','openrouter','github-models','workers-ai','ollama','lmstudio'];
   function switchProvider(p){
     document.querySelectorAll('.ptab').forEach(b=>b.classList.toggle('active',b.dataset.p===p));
     PROVIDERS.forEach(id=>{ const el=document.getElementById('ps-'+id); if(el) el.style.display=id===p?'':'none'; });
@@ -4897,6 +4978,9 @@ function showSkillResult(msg) {
   buildModelSelect('gemini');
   buildModelSelect('kimi');
   buildModelSelect('zhipu');
+  buildModelSelect('openrouter');
+  buildModelSelect('github-models');
+  buildModelSelect('workers-ai');
   // Exposed for renderSettings so the note is correct on load too.
   window.__syncPrivacyNote=syncPrivacyNote;
 })();
@@ -4967,10 +5051,34 @@ function renderSettings(cfg){
   const zm=MODEL_CATALOG?.zhipu?.find(m=>m.id===(cfg.zhipuModel??'${DEFAULT_ZHIPU_MODEL}'));
   if(zm){ const d=document.getElementById('zhipu-model-desc'); if(d) d.textContent=\`\${zm.contextWindow.toLocaleString()} ctx window · max \${zm.maxOutput.toLocaleString()} output tokens\`; }
 
+  // OpenRouter (free tier)
+  setSel('s-openrouter-model',  cfg.openrouterModel??'${DEFAULT_OPENROUTER_MODEL}');
+  setVal('s-openrouter-maxTokens', cfg.maxTokens??4096);
+  setVal('s-openrouter-baseUrl', cfg.openrouterBaseUrl??'https://openrouter.ai/api/v1');
+  const orm=MODEL_CATALOG?.openrouter?.find(m=>m.id===(cfg.openrouterModel??'${DEFAULT_OPENROUTER_MODEL}'));
+  if(orm){ const d=document.getElementById('openrouter-model-desc'); if(d) d.textContent=\`\${orm.contextWindow.toLocaleString()} ctx window · max \${orm.maxOutput.toLocaleString()} output tokens\`; }
+
+  // GitHub Models (free tier)
+  setSel('s-github-models-model',  cfg.githubModelsModel??'${DEFAULT_GITHUB_MODELS_MODEL}');
+  setVal('s-github-models-maxTokens', cfg.maxTokens??4096);
+  setVal('s-github-models-baseUrl', cfg.githubModelsBaseUrl??'https://models.github.ai/inference');
+  const gmm=MODEL_CATALOG?.['github-models']?.find(m=>m.id===(cfg.githubModelsModel??'${DEFAULT_GITHUB_MODELS_MODEL}'));
+  if(gmm){ const d=document.getElementById('github-models-model-desc'); if(d) d.textContent=\`\${gmm.contextWindow.toLocaleString()} ctx window · max \${gmm.maxOutput.toLocaleString()} output tokens\`; }
+
+  // Cloudflare Workers AI (free tier)
+  setSel('s-workers-ai-model',  cfg.workersAiModel??'${DEFAULT_WORKERS_AI_MODEL}');
+  setVal('s-workers-ai-maxTokens', cfg.maxTokens??4096);
+  setVal('s-workers-ai-baseUrl', cfg.workersAiBaseUrl??'https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1');
+  const wam=MODEL_CATALOG?.['workers-ai']?.find(m=>m.id===(cfg.workersAiModel??'${DEFAULT_WORKERS_AI_MODEL}'));
+  if(wam){ const d=document.getElementById('workers-ai-model-desc'); if(d) d.textContent=\`\${wam.contextWindow.toLocaleString()} ctx window · max \${wam.maxOutput.toLocaleString()} output tokens\`; }
+
   // Privacy/retention notes for the selected model of every catalog provider (Fable 5.2, Argon…).
   ['anthropic','openai','qwen','gemini','kimi','zhipu'].forEach(p=>{
     const selEl=document.getElementById('s-'+p+'-model');
     const m=MODEL_CATALOG?.[p]?.find(x=>x.id===(selEl?.value||cfg[p+'Model']||''));
+    if(window.__syncPrivacyNote) window.__syncPrivacyNote(p,m);
+  });
+  [['openrouter','s-openrouter-model',orm],['github-models','s-github-models-model',gmm],['workers-ai','s-workers-ai-model',wam]].forEach(([p,,m])=>{
     if(window.__syncPrivacyNote) window.__syncPrivacyNote(p,m);
   });
 
@@ -5021,6 +5129,12 @@ document.getElementById('s-save').addEventListener('click',()=>{
     kimiBaseUrl:       v('s-kimi-baseUrl'),
     zhipuModel:        v('s-zhipu-model'),
     zhipuBaseUrl:      v('s-zhipu-baseUrl'),
+    openrouterModel:   v('s-openrouter-model'),
+    openrouterBaseUrl: v('s-openrouter-baseUrl'),
+    githubModelsModel:   v('s-github-models-model'),
+    githubModelsBaseUrl: v('s-github-models-baseUrl'),
+    workersAiModel:      v('s-workers-ai-model'),
+    workersAiBaseUrl:    v('s-workers-ai-baseUrl'),
     openaiReasoningEffort: v('s-openai-reasoningEffort'),
     routingEnabled:      g('s-routing-enabled')?.checked??false,
     routingFallback:     v('s-routing-fallback')||'retry',
@@ -5046,6 +5160,9 @@ document.getElementById('s-reset').addEventListener('click',()=>{
     geminiModel:'${DEFAULT_GEMINI_MODEL}', geminiBaseUrl:'https://generativelanguage.googleapis.com/v1beta',
     kimiModel:'${DEFAULT_KIMI_MODEL}', kimiBaseUrl:'https://api.moonshot.ai/v1',
     zhipuModel:'${DEFAULT_ZHIPU_MODEL}', zhipuBaseUrl:'https://api.z.ai/api/paas/v4',
+    openrouterModel:'${DEFAULT_OPENROUTER_MODEL}', openrouterBaseUrl:'https://openrouter.ai/api/v1',
+    githubModelsModel:'${DEFAULT_GITHUB_MODELS_MODEL}', githubModelsBaseUrl:'https://models.github.ai/inference',
+    workersAiModel:'${DEFAULT_WORKERS_AI_MODEL}', workersAiBaseUrl:'https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1',
     openaiReasoningEffort:'',
     routingEnabled:false, routingFallback:'retry',
     routingExploreModel:'', routingCodeModel:'', routingArchitectModel:'',

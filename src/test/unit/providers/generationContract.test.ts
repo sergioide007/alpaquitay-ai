@@ -83,9 +83,9 @@ describe('generation contract — which fields each provider sends', () => {
     });
   });
 
-  describe('OpenAI-compatible (qwen / kimi / zhipu)', () => {
+  describe('OpenAI-compatible (qwen / kimi / zhipu / openrouter / github-models / workers-ai)', () => {
     it('sends max_tokens (not max_completion_tokens), stream:false and temperature when allowed', () => {
-      for (const provider of ['qwen', 'kimi', 'zhipu'] as const) {
+      for (const provider of ['qwen', 'kimi', 'zhipu', 'openrouter', 'github-models', 'workers-ai'] as const) {
         const body = buildOpenAICompatibleBody(provider, 'm', [{ role: 'system', content: 'sys' }, ...msgs], { temperature: 0.3, maxTokens: 1024 });
         expect(body.max_tokens).toBe(1024);
         expect(body.max_completion_tokens).toBeUndefined();

@@ -121,7 +121,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         { label: '$(cloud) Alibaba Qwen (Model Studio)', id: 'qwen', isLocal: false },
         { label: '$(cloud) Google Gemini (AI Studio)', id: 'gemini', isLocal: false },
         { label: '$(cloud) Moonshot Kimi', id: 'kimi', isLocal: false },
-        { label: '$(cloud) Z.ai / Zhipu GLM', id: 'zhipu', isLocal: false }
+        { label: '$(cloud) Z.ai / Zhipu GLM', id: 'zhipu', isLocal: false },
+        { label: '$(cloud) OpenRouter (free tier)', id: 'openrouter', isLocal: false },
+        { label: '$(cloud) GitHub Models (free tier)', id: 'github-models', isLocal: false },
+        { label: '$(cloud) Cloudflare Workers AI (free tier)', id: 'workers-ai', isLocal: false }
       ], { placeHolder: 'Seleccionar proveedor AI' });
       if (!provider) { return; }
       if (provider.isLocal) {

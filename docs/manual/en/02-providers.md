@@ -8,7 +8,7 @@ description: How to connect Ollama, LM Studio, the WebGPU local engine, Anthropi
 
 Alpaquitay has no cloud model of its own and never routes your data through a server of its own. You choose who answers: a model on your machine, or a cloud API that the extension calls directly.
 
-## The nine providers
+## The twelve providers
 
 | Provider | Where it runs | Privacy | Cost | How to enable it |
 |---|---|---|---|---|
@@ -21,6 +21,9 @@ Alpaquitay has no cloud model of its own and never routes your data through a se
 | **Google Gemini** | Google AI Studio | Direct call, through the privacy boundary | API pricing | API key in the OS keychain. Native `generateContent` API. |
 | **Moonshot Kimi** | Moonshot AI cloud | Direct call, through the privacy boundary | API pricing | API key in the OS keychain. OpenAI-compatible endpoint. |
 | **Z.ai / Zhipu GLM** | Z.ai cloud | Direct call, through the privacy boundary | API pricing | API key in the OS keychain. OpenAI-compatible endpoint (Coding Plan URL supported). |
+| **OpenRouter** | OpenRouter cloud | Direct call, through the privacy boundary | **Free** (`:free` models, rate-limited) | API key in the OS keychain. OpenAI-compatible endpoint. |
+| **GitHub Models** | GitHub cloud | Direct call, through the privacy boundary | **Free** (rate-limited per model) | Your GitHub PAT in the OS keychain. OpenAI-compatible endpoint. |
+| **Cloudflare Workers AI** | Cloudflare cloud | Direct call, through the privacy boundary | **Free** (10,000 neurons/day) | API token in the keychain + Account ID in the base URL. OpenAI-compatible endpoint. |
 
 ```video
 title: Configuring a provider
@@ -43,8 +46,11 @@ With `alpaquitay-ai.preferredProvider` set to `auto` (the default), Alpaquitay u
 7. Gemini (only if you stored its key)
 8. Kimi (only if you stored its key)
 9. Z.ai / Zhipu GLM (only if you stored its key)
+10. OpenRouter (only if you stored its key)
+11. GitHub Models (only if you stored its key)
+12. Cloudflare Workers AI (only if you stored its key)
 
-In short: **local first**. If you prefer a specific one, set it in `preferredProvider` (`ollama`, `lmstudio`, `local-wasm`, `anthropic`, `openai`, `qwen`, `gemini`, `kimi` or `zhipu`); if it is not available, the order above applies. You can also switch models at any time with the selector in the Hub header.
+In short: **local first**. If you prefer a specific one, set it in `preferredProvider` (`ollama`, `lmstudio`, `local-wasm`, `anthropic`, `openai`, `qwen`, `gemini`, `kimi`, `zhipu`, `openrouter`, `github-models` or `workers-ai`); if it is not available, the order above applies. You can also switch models at any time with the selector in the Hub header.
 
 ## Connecting a local model
 
@@ -147,6 +153,17 @@ Both speak the **OpenAI-compatible** Chat Completions API, so they behave like t
 |---|---|---|
 | Kimi | `kimi-k3.1-pro` (default), `kimi-k3.1-pro-highspeed`, `kimi-k3` | 1M context; base URL `https://api.moonshot.ai/v1` |
 | Z.ai GLM | `glm-5.4` (default), `glm-5.3-flash`, `glm-5v-turbo` (vision) | 1M context / 128k output for GLM-5.4; Coding Plan users set `alpaquitay-ai.zhipu.baseUrl` to `https://api.z.ai/api/coding/paas/v4` |
+
+### Free-tier providers
+
+Three more OpenAI-compatible providers, all at **$0** for trying the harness. They go through the same privacy boundary and redaction as the paid cloud providers:
+
+1. **OpenRouter** — create a key at [openrouter.ai/keys](https://openrouter.ai/keys) and paste it via **Configure AI Provider → OpenRouter (free tier)**. Models ending in `:free` use the free tier with a daily rate limit. Default `meta-llama/llama-3.3-70b-instruct:free`; any `provider/model:free` id works in `alpaquitay-ai.openrouter.model`.
+2. **GitHub Models** — use your **GitHub PAT** as the key (nothing else needed). Models like `openai/gpt-5-mini` (default), `openai/gpt-5`, `deepseek/DeepSeek-V3-0324` or `meta/Llama-3.3-70B-Instruct`. Rate-limited per model.
+3. **Cloudflare Workers AI** — create an API token with the **Workers AI** permission in the Cloudflare dashboard and find your **Account ID** (Workers & Pages → your account). Paste the key via **Configure AI Provider → Cloudflare Workers AI** and set `alpaquitay-ai.workers-ai.baseUrl` to `https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1`. 10,000 neurons/day on the free tier.
+
+> [!WARNING]
+> Free tiers are for trying things out, not for production: they are rate-limited and the upstream provider's data terms differ per service. OpenRouter may log or train on prompts sent to `:free` endpoints; GitHub Models retains requests briefly for abuse monitoring; Workers AI consumes your Cloudflare account quota. Each model's privacy note is shown in **Settings → AI Provider** when selected, and the privacy boundary's redaction still applies before anything leaves your machine.
 
 ### Task routing and fallback
 

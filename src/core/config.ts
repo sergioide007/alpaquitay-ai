@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { DEFAULT_CDN_BASE, DEFAULT_LOCAL_MODEL_ID, resolveLocalModelId } from '../local/cdnPolicy';
-import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_KIMI_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_QWEN_MODEL, DEFAULT_ZHIPU_MODEL } from './ModelCatalog';
+import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_GITHUB_MODELS_MODEL, DEFAULT_KIMI_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_OPENROUTER_MODEL, DEFAULT_QWEN_MODEL, DEFAULT_WORKERS_AI_MODEL, DEFAULT_ZHIPU_MODEL } from './ModelCatalog';
 import type { DtypeSetting, EngineDevice, LocalEngineSettings } from '../local/protocol';
 
 export class AlpaquitayConfig {
@@ -40,6 +40,18 @@ export class AlpaquitayConfig {
   // ── Z.ai / Zhipu GLM (OpenAI-compatible; Coding Plan endpoint via baseUrl) ─
   get zhipuBaseUrl(): string { return this.cfg.get<string>('zhipu.baseUrl', 'https://api.z.ai/api/paas/v4'); }
   get zhipuModel(): string   { return this.cfg.get<string>('zhipu.model', DEFAULT_ZHIPU_MODEL); }
+
+  // ── OpenRouter (OpenAI-compatible; :free variants on the free tier) ───────
+  get openrouterBaseUrl(): string { return this.cfg.get<string>('openrouter.baseUrl', 'https://openrouter.ai/api/v1'); }
+  get openrouterModel(): string   { return this.cfg.get<string>('openrouter.model', DEFAULT_OPENROUTER_MODEL); }
+
+  // ── GitHub Models (OpenAI-compatible inference; PAT auth) ─────────────────
+  get githubModelsBaseUrl(): string { return this.cfg.get<string>('github-models.baseUrl', 'https://models.github.ai/inference'); }
+  get githubModelsModel(): string   { return this.cfg.get<string>('github-models.model', DEFAULT_GITHUB_MODELS_MODEL); }
+
+  // ── Cloudflare Workers AI (OpenAI-compatible; account-scoped baseUrl) ─────
+  get workersAiBaseUrl(): string { return this.cfg.get<string>('workers-ai.baseUrl', 'https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1'); }
+  get workersAiModel(): string   { return this.cfg.get<string>('workers-ai.model', DEFAULT_WORKERS_AI_MODEL); }
 
   // ── Ollama ────────────────────────────────────────────────────────────────
   get ollamaEndpoint(): string { return this.cfg.get<string>('ollama.endpoint', 'http://localhost:11434'); }

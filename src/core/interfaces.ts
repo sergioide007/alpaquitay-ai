@@ -1,4 +1,4 @@
-export type ProviderType = 'anthropic' | 'openai' | 'qwen' | 'gemini' | 'kimi' | 'zhipu' | 'ollama' | 'lmstudio' | 'local-wasm';
+export type ProviderType = 'anthropic' | 'openai' | 'qwen' | 'gemini' | 'kimi' | 'zhipu' | 'openrouter' | 'github-models' | 'workers-ai' | 'ollama' | 'lmstudio' | 'local-wasm';
 
 export interface Message {
   role: 'system' | 'user' | 'assistant';
