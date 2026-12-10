@@ -8,7 +8,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [Unreleased]
+## [3.13.0] — 2026-12-10
 
 ### Added
 - **Free-tier providers.** Three new OpenAI-compatible providers for $0 experimentation, all behind the same privacy boundary and redaction as paid cloud providers: **OpenRouter** (`:free` model variants, `openrouter.ai/keys`), **GitHub Models** (GitHub PAT auth, rate-limited per model) and **Cloudflare Workers AI** (10,000 neurons/day, Account ID in `workers-ai.baseUrl`). Each ships a curated `ModelCatalog` entry set with context/output hints and a privacy note shown in Settings — free tiers are rate-limited and upstream data terms differ per provider, and the catalog says so.
