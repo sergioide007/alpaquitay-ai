@@ -125,11 +125,11 @@ def gold_text(img, xy, text, font, tracking, y2=None):
 def lockup_png(name_size, mark_frac=0.0, dark=True):
     mark = rs(M, 512).convert("RGBA")
     name_font = pfont("Inter-Bold.ttf", name_size)
-    ai_font = pfont("Inter-Bold.ttf", int(name_size * 0.52))
+    ai_font = pfont("Inter-Bold.ttf", int(name_size * 0.68))
     tmp = Image.new("RGBA", (10, 10))
     td = ImageDraw.Draw(tmp)
     tr_name = -name_size * 0.025
-    tr_ai = name_size * 0.12
+    tr_ai = name_size * 0.2
     w_name = tracked_width(td, "Alpaquitay", name_font, tr_name)
     w_ai = tracked_width(td, "AI", ai_font, tr_ai)
     gap = int(name_size * 0.28)
@@ -292,7 +292,7 @@ def lockup_svg(dark):
     col = CREAM if dark else INK
     x0 = 160; ty = 92
     d1, w1 = text_path("Alpaquitay", "Inter-Bold.ttf", 60, x0, ty, -0.025)
-    d2, w2 = text_path("AI", "Inter-Bold.ttf", 30, x0 + w1 + 14, ty - 1, 0.12)
+    d2, w2 = text_path("AI", "Inter-Bold.ttf", 46, x0 + w1 + 16, ty - 8, 0.22)
     W = int(x0 + w1 + 14 + w2 + 12)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 {W} 144" role="img"><title>Alpaquitay AI</title><defs>{GOLDDEF}</defs>'
             f'<image x="8" y="8" width="128" height="128" href="data:image/png;base64,{lock_b}"/>'
