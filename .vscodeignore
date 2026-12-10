@@ -51,3 +51,7 @@ SECURITY.md
 *.vsix
 
 docs/**
+
+# Local state + repo-only brand assets
+.alpaquitay/**
+brand-source/**
