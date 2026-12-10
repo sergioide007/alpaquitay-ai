@@ -11,3 +11,4 @@ coverage/
 cdn-staging/
 .wrangler/
 .alpaquitay-ai/
+.alpaquitay/
