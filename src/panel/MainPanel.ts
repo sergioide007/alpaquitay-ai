@@ -273,6 +273,13 @@ export class MainPanel {
         vscode.commands.executeCommand('alpaquitay-ai.configureProvider')
           .then(() => this._sendModels(), () => { /* cancelled */ });
         return;
+      case 'open-link': {
+        const url = (msg as { url?: string }).url ?? '';
+        if (url.startsWith('https://')) {
+          void vscode.env.openExternal(vscode.Uri.parse(url));
+        }
+        return;
+      }
       case 'load-settings': return this._handleLoadSettings();
       case 'save-settings': return this._handleSaveSettings((msg as { type: 'save-settings'; settings: Record<string, unknown> }).settings);
       case 'use-spec-file': return this._handleUseSpecFile((msg as { type: 'use-spec-file'; filename: string }).filename);

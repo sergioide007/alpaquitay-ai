@@ -211,6 +211,7 @@ export type WebviewMessage =
   | { type: 'task-correction'; taskId: string; correction: string }
   | { type: 'get-models' }
   | { type: 'configure-provider' }
+  | { type: 'open-link'; url: string }
   | { type: 'switch-provider'; providerType: ProviderType }
   | { type: 'regenerate-spec'; context: string }
   | { type: 'resolve-gate'; taskId: string }
