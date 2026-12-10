@@ -62,7 +62,7 @@
 <p class="kicker">Capítulo 02</p>
 <h1 id="proveedores-de-ia-y-privacidad">Proveedores de IA y privacidad</h1>
 <p>Alpaquitay no trae un modelo propio en la nube ni pasa tus datos por un servidor suyo. Tú eliges quién responde: un modelo en tu equipo o una API en la nube a la que la extensión llama directamente.</p>
-<h2 id="los-nueve-proveedores">Los nueve proveedores</h2>
+<h2 id="los-doce-proveedores">Los doce proveedores</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -137,6 +137,27 @@
 <td>Precio de la API</td>
 <td>Clave de API en el llavero del sistema. Endpoint compatible con OpenAI (admite URL del Coding Plan).</td>
 </tr>
+<tr>
+<td><strong>OpenRouter</strong></td>
+<td>Nube de OpenRouter</td>
+<td>Llamada directa, con límite de privacidad</td>
+<td><strong>Gratis</strong> (modelos <code>:free</code>, con rate limit)</td>
+<td>Clave de API en el llavero del sistema. Endpoint compatible con OpenAI.</td>
+</tr>
+<tr>
+<td><strong>GitHub Models</strong></td>
+<td>Nube de GitHub</td>
+<td>Llamada directa, con límite de privacidad</td>
+<td><strong>Gratis</strong> (rate limit por modelo)</td>
+<td>Tu PAT de GitHub en el llavero del sistema. Endpoint compatible con OpenAI.</td>
+</tr>
+<tr>
+<td><strong>Cloudflare Workers AI</strong></td>
+<td>Nube de Cloudflare</td>
+<td>Llamada directa, con límite de privacidad</td>
+<td><strong>Gratis</strong> (10 000 neuronas/día)</td>
+<td>Token de API en el llavero + Account ID en la URL base. Endpoint compatible con OpenAI.</td>
+</tr>
 </tbody>
 </table></div>
 <figure class="video">
@@ -155,8 +176,11 @@
 <li>Gemini (solo si guardaste su clave)</li>
 <li>Kimi (solo si guardaste su clave)</li>
 <li>Z.ai / Zhipu GLM (solo si guardaste su clave)</li>
+<li>OpenRouter (solo si guardaste su clave)</li>
+<li>GitHub Models (solo si guardaste su clave)</li>
+<li>Cloudflare Workers AI (solo si guardaste su clave)</li>
 </ol>
-<p>Es decir: <strong>local primero</strong>. Si prefieres uno concreto, ponlo en <code>preferredProvider</code> (<code>ollama</code>, <code>lmstudio</code>, <code>local-wasm</code>, <code>anthropic</code>, <code>openai</code>, <code>qwen</code>, <code>gemini</code>, <code>kimi</code> o <code>zhipu</code>); si ese no está disponible, se vuelve al orden anterior. También puedes cambiar de modelo en cualquier momento con el selector de la cabecera del Hub.</p>
+<p>Es decir: <strong>local primero</strong>. Si prefieres uno concreto, ponlo en <code>preferredProvider</code> (<code>ollama</code>, <code>lmstudio</code>, <code>local-wasm</code>, <code>anthropic</code>, <code>openai</code>, <code>qwen</code>, <code>gemini</code>, <code>kimi</code>, <code>zhipu</code>, <code>openrouter</code>, <code>github-models</code> o <code>workers-ai</code>); si ese no está disponible, se vuelve al orden anterior. También puedes cambiar de modelo en cualquier momento con el selector de la cabecera del Hub.</p>
 <h2 id="conectar-un-modelo-local">Conectar un modelo local</h2>
 <h3 id="ollama">Ollama</h3>
 <div class="code" data-lang="Bash"><pre><code class="language-bash"># Instala Ollama desde https://ollama.com y luego:
@@ -359,6 +383,16 @@ ollama pull qwen4:35b-a3b     # primer Qwen4 abierto: MoE ~3B activos, 1M de con
 </tr>
 </tbody>
 </table></div>
+<h3 id="proveedores-de-nivel-gratuito">Proveedores de nivel gratuito</h3>
+<p>Tres proveedores más, todos compatibles con OpenAI y todos a <strong>$0</strong> para probar el arnés. Pasan por el mismo límite de privacidad y la misma redacción que los proveedores de pago:</p>
+<ol>
+<li><strong>OpenRouter</strong> — crea la clave en <a href="https://openrouter.ai/keys" rel="noopener">openrouter.ai/keys</a> y pégala con <strong>Configure AI Provider → OpenRouter (free tier)</strong>. Los modelos que terminan en <code>:free</code> usan el nivel gratuito con rate limit diario. Por defecto <code>meta-llama/llama-3.3-70b-instruct:free</code>; cualquier id <code>proveedor/modelo:free</code> funciona en <code>alpaquitay-ai.openrouter.model</code>.</li>
+<li><strong>GitHub Models</strong> — usa tu <strong>PAT de GitHub</strong> como clave (no hace falta nada más). Modelos como <code>openai/gpt-5-mini</code> (por defecto), <code>openai/gpt-5</code>, <code>deepseek/DeepSeek-V3-0324</code> o <code>meta/Llama-3.3-70B-Instruct</code>. Rate limit por modelo.</li>
+<li><strong>Cloudflare Workers AI</strong> — crea un API token con permiso <strong>Workers AI</strong> en el panel de Cloudflare y localiza tu <strong>Account ID</strong> (Workers &amp; Pages → tu cuenta). Pon la clave con <strong>Configure AI Provider → Cloudflare Workers AI</strong> y edita <code>alpaquitay-ai.workers-ai.baseUrl</code> a <code>https://api.cloudflare.com/client/v4/accounts/TU_ACCOUNT_ID/ai/v1</code>. 10 000 neuronas/día en el nivel gratuito.</li>
+</ol>
+<aside class="callout callout-warning"><p class="callout-title">Atención</p>
+<p>Los niveles gratuitos son para probar, no para producción: tienen rate limits y las condiciones de datos del proveedor upstream cambian en cada caso. OpenRouter puede registrar o entrenar con los <em>prompts</em> de los endpoints <code>:free</code>; GitHub Models conserva las peticiones brevemente para monitorización de abuso; Workers AI consume la cuota de tu cuenta de Cloudflare. La nota de privacidad de cada modelo se muestra en <strong>Settings → AI Provider</strong> al seleccionarlo, y la redacción del límite de privacidad sigue aplicándose antes de que nada salga de tu equipo.</p>
+</aside>
 <h3 id="enrutado-por-tarea-y-fallback">Enrutado por tarea y fallback</h3>
 <p>Con <code>alpaquitay-ai.routing.enabled</code> (<strong>Settings → Task Routing</strong>), Alpaquitay elige el modelo según la tarea en lugar de fijar un solo proveedor:</p>
 <ul>
@@ -434,7 +468,7 @@ ollama pull qwen4:35b-a3b     # primer Qwen4 abierto: MoE ~3B activos, 1M de con
 <a class="next" href="../arnes/"><span>Siguiente</span>Cómo piensa el arnés</a>
 </nav>
 </article>
-<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#los-nueve-proveedores">Los nueve proveedores</a></li><li class="l2"><a href="#como-elige-el-modo-auto">Cómo elige el modo auto</a></li><li class="l2"><a href="#conectar-un-modelo-local">Conectar un modelo local</a></li><li class="l3"><a href="#ollama">Ollama</a></li><li class="l3"><a href="#lm-studio">LM Studio</a></li><li class="l3"><a href="#modelos-pequenos">Modelos pequeños</a></li><li class="l2"><a href="#conectar-anthropic-u-openai">Conectar Anthropic u OpenAI</a></li><li class="l3"><a href="#conectar-qwen-alibaba-cloud-model-studio">Conectar Qwen (Alibaba Cloud Model Studio)</a></li><li class="l3"><a href="#conectar-gemini-google-ai-studio">Conectar Gemini (Google AI Studio)</a></li><li class="l3"><a href="#conectar-kimi-moonshot-ai-y-z-ai-zhipu-glm">Conectar Kimi (Moonshot AI) y Z.ai / Zhipu GLM</a></li><li class="l3"><a href="#enrutado-por-tarea-y-fallback">Enrutado por tarea y fallback</a></li><li class="l2"><a href="#el-limite-de-privacidad">El límite de privacidad</a></li><li class="l2"><a href="#telemetria">Telemetría</a></li><li class="l2"><a href="#ajustes-globales-del-modelo">Ajustes globales del modelo</a></li></ul></nav>
+<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#los-doce-proveedores">Los doce proveedores</a></li><li class="l2"><a href="#como-elige-el-modo-auto">Cómo elige el modo auto</a></li><li class="l2"><a href="#conectar-un-modelo-local">Conectar un modelo local</a></li><li class="l3"><a href="#ollama">Ollama</a></li><li class="l3"><a href="#lm-studio">LM Studio</a></li><li class="l3"><a href="#modelos-pequenos">Modelos pequeños</a></li><li class="l2"><a href="#conectar-anthropic-u-openai">Conectar Anthropic u OpenAI</a></li><li class="l3"><a href="#conectar-qwen-alibaba-cloud-model-studio">Conectar Qwen (Alibaba Cloud Model Studio)</a></li><li class="l3"><a href="#conectar-gemini-google-ai-studio">Conectar Gemini (Google AI Studio)</a></li><li class="l3"><a href="#conectar-kimi-moonshot-ai-y-z-ai-zhipu-glm">Conectar Kimi (Moonshot AI) y Z.ai / Zhipu GLM</a></li><li class="l3"><a href="#proveedores-de-nivel-gratuito">Proveedores de nivel gratuito</a></li><li class="l3"><a href="#enrutado-por-tarea-y-fallback">Enrutado por tarea y fallback</a></li><li class="l2"><a href="#el-limite-de-privacidad">El límite de privacidad</a></li><li class="l2"><a href="#telemetria">Telemetría</a></li><li class="l2"><a href="#ajustes-globales-del-modelo">Ajustes globales del modelo</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>

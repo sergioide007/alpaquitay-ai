@@ -88,6 +88,39 @@ export const MODEL_CATALOG: Record<string, ModelInfo[]> = {
     { id: 'glm-5v-turbo',  label: 'GLM-5V Turbo',  contextWindow: 200000,  maxOutput: 16384,
       capabilities: { vision: true } },
   ],
+  openrouter: [
+    { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (free)', contextWindow: 131072, maxOutput: 16384,
+      capabilities: { privacyNote: 'OpenRouter free tier: rate-limited; the upstream provider may log or train on prompts per its own terms.' } },
+    { id: 'qwen/qwen3-coder:free',                  label: 'Qwen3 Coder (free)',  contextWindow: 262144, maxOutput: 32768,
+      capabilities: { privacyNote: 'OpenRouter free tier: rate-limited; the upstream provider may log or train on prompts per its own terms.' } },
+    { id: 'deepseek/deepseek-r1:free',              label: 'DeepSeek R1 (free)',  contextWindow: 163840, maxOutput: 16384,
+      capabilities: { reasoning: true, sampling: false,
+        privacyNote: 'OpenRouter free tier: rate-limited; the upstream provider may log or train on prompts per its own terms.' } },
+    { id: 'google/gemma-3-27b-it:free',             label: 'Gemma 3 27B (free)',  contextWindow: 131072, maxOutput: 16384,
+      capabilities: { privacyNote: 'OpenRouter free tier: rate-limited; the upstream provider may log or train on prompts per its own terms.' } },
+  ],
+  'github-models': [
+    { id: 'openai/gpt-5-mini',              label: 'GPT-5 mini',              contextWindow: 400000, maxOutput: 128000,
+      capabilities: { privacyNote: 'GitHub Models free tier: rate-limited; prompts are retained briefly for abuse monitoring, not used for training.' } },
+    { id: 'openai/gpt-5',                  label: 'GPT-5',                   contextWindow: 400000, maxOutput: 128000,
+      capabilities: { reasoning: true,
+        privacyNote: 'GitHub Models free tier: rate-limited; prompts are retained briefly for abuse monitoring, not used for training.' } },
+    { id: 'deepseek/DeepSeek-V3-0324',     label: 'DeepSeek V3',            contextWindow: 163840, maxOutput: 8192,
+      capabilities: { privacyNote: 'GitHub Models free tier: rate-limited; prompts are retained briefly for abuse monitoring, not used for training.' } },
+    { id: 'meta/Llama-3.3-70B-Instruct',   label: 'Llama 3.3 70B',          contextWindow: 131072, maxOutput: 16384,
+      capabilities: { privacyNote: 'GitHub Models free tier: rate-limited; prompts are retained briefly for abuse monitoring, not used for training.' } },
+  ],
+  'workers-ai': [
+    { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', label: 'Llama 3.3 70B fp8', contextWindow: 24000, maxOutput: 4096,
+      capabilities: { privacyNote: 'Cloudflare Workers AI free tier: 10,000 neurons/day; requests go through your Cloudflare account.' } },
+    { id: '@cf/qwen/qwen2.5-coder-32b-instruct',      label: 'Qwen2.5 Coder 32B',  contextWindow: 32768, maxOutput: 8192,
+      capabilities: { privacyNote: 'Cloudflare Workers AI free tier: 10,000 neurons/day; requests go through your Cloudflare account.' } },
+    { id: '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b', label: 'DeepSeek R1 Distill 32B', contextWindow: 32768, maxOutput: 8192,
+      capabilities: { reasoning: true, sampling: false,
+        privacyNote: 'Cloudflare Workers AI free tier: 10,000 neurons/day; requests go through your Cloudflare account.' } },
+    { id: '@cf/meta/llama-3.1-8b-instruct',           label: 'Llama 3.1 8B',       contextWindow: 24000, maxOutput: 4096,
+      capabilities: { privacyNote: 'Cloudflare Workers AI free tier: 10,000 neurons/day; requests go through your Cloudflare account.' } },
+  ],
 };
 
 /** Default Anthropic model (Claude Sonnet 5.5, the balanced recommended option). Must equal the `alpaquitay-ai.anthropic.model` default in package.json. */
@@ -102,6 +135,12 @@ export const DEFAULT_GEMINI_MODEL = 'gemini-4-carbon';
 export const DEFAULT_KIMI_MODEL = 'kimi-k3.1-pro';
 /** Default Z.ai model (GLM-5.4, Zhipu). Must equal the `alpaquitay-ai.zhipu.model` default. */
 export const DEFAULT_ZHIPU_MODEL = 'glm-5.4';
+/** Default OpenRouter model (Llama 3.3 70B free tier). Must equal the `alpaquitay-ai.openrouter.model` default. */
+export const DEFAULT_OPENROUTER_MODEL = 'meta-llama/llama-3.3-70b-instruct:free';
+/** Default GitHub Models model (GPT-4o mini). Must equal the `alpaquitay-ai.github-models.model` default. */
+export const DEFAULT_GITHUB_MODELS_MODEL = 'openai/gpt-5-mini';
+/** Default Workers AI model (Llama 3.3 70B fp8). Must equal the `alpaquitay-ai.workers-ai.model` default. */
+export const DEFAULT_WORKERS_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
 export function getDefaultModel(provider: string): string {
   const first = MODEL_CATALOG[provider]?.[0];

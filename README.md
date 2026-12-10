@@ -418,6 +418,9 @@ The canvas infers the real system from manifests, Docker Compose and `spec.md`, 
 | Google Gemini | Cloud | Direct API | API pricing | API key in keychain (native `generateContent` API) |
 | Moonshot Kimi | Cloud | Direct API | API pricing | API key in keychain (OpenAI-compatible endpoint) |
 | Z.ai / Zhipu GLM | Cloud | Direct API | API pricing | API key in keychain (OpenAI-compatible; Coding Plan URL supported) |
+| OpenRouter | Cloud | Direct API | **Free tier** (`:free` models, rate-limited) | API key in keychain (OpenAI-compatible) |
+| GitHub Models | Cloud | Direct API | **Free tier** (rate-limited per model) | GitHub PAT in keychain (OpenAI-compatible) |
+| Cloudflare Workers AI | Cloud | Direct API | **Free tier** (10,000 neurons/day) | API token in keychain + Account ID in Base URL |
 
 ### Anthropic Models
 
@@ -476,6 +479,18 @@ Both speak the OpenAI-compatible Chat Completions API (`max_tokens`, Bearer auth
 |---|---|---|
 | Kimi | `kimi-k3.1-pro` (**default**), `kimi-k3.1-pro-highspeed`, `kimi-k3` | 1M context; `https://api.moonshot.ai/v1` |
 | Z.ai GLM | `glm-5.4` (**default**, 1M ctx / 128k out), `glm-5.3-flash`, `glm-5v-turbo` (vision) | Coding Plan: set `alpaquitay-ai.zhipu.baseUrl` to `https://api.z.ai/api/coding/paas/v4` |
+
+### Free-tier providers (OpenRouter, GitHub Models, Workers AI)
+
+Three more OpenAI-compatible providers for $0 experimentation — every one goes through the same privacy boundary and redaction as the paid cloud providers:
+
+| Provider | Free tier | Default model | Setup |
+|---|---|---|---|
+| OpenRouter | `:free` model variants, daily rate limits | `meta-llama/llama-3.3-70b-instruct:free` | Key from openrouter.ai/keys; any catalog id or custom `provider/model:free` id works via `alpaquitay-ai.openrouter.model` |
+| GitHub Models | Rate-limited per model | `openai/gpt-5-mini` | Your GitHub PAT as the key; ids like `openai/gpt-5`, `deepseek/DeepSeek-V3-0324`, `meta/Llama-3.3-70B-Instruct` |
+| Cloudflare Workers AI | 10,000 neurons/day | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | API token + Account ID in `alpaquitay-ai.workers-ai.baseUrl` (`.../accounts/{id}/ai/v1`) |
+
+**Honest caveat:** free tiers are for trying the harness, not for production code — they are rate-limited and the upstream terms differ per provider (OpenRouter free endpoints may log or train on prompts; GitHub Models retains prompts briefly for abuse monitoring; Workers AI bills through your Cloudflare account). Each model's privacy note is shown in **Settings → AI Provider** when selected, and the redaction boundary still applies before anything leaves your machine.
 
 ### Task routing and resilient fallback
 
@@ -1110,7 +1125,7 @@ const best = registry.findByUseCase('design a RAG pipeline');
 |---------|-----------|----------------|---------|-----------------|
 | Runs fully on-device (Qwen2.5-Coder, WebGPU) | ✅ | ❌ | ❌ | ❌ |
 | Works offline with Ollama / LM Studio | ✅ | ❌ | ❌ | ✅ |
-| Bring your own key — 9 providers, direct API | ✅ | ❌ | ⚠️ | ✅ |
+| Bring your own key — 12 providers, direct API | ✅ | ❌ | ⚠️ | ✅ |
 | Spec-driven workflow (`spec.md` → tasks) | ✅ | ❌ | ❌ | ⚠️ |
 | Executable SDLC gates & DoD evidence | ✅ | ❌ | ❌ | ❌ |
 | DORA metrics & tech-debt tracking | ✅ | ❌ | ❌ | ❌ |

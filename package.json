@@ -169,6 +169,9 @@
             "gemini",
             "kimi",
             "zhipu",
+            "openrouter",
+            "github-models",
+            "workers-ai",
             "ollama",
             "lmstudio",
             "local-wasm"
@@ -181,6 +184,9 @@
             "Google Gemini (AI Studio)",
             "Moonshot Kimi",
             "Z.ai / Zhipu GLM",
+            "OpenRouter (tier gratuito)",
+            "GitHub Models (tier gratuito)",
+            "Cloudflare Workers AI (tier gratuito)",
             "Ollama (local, privado)",
             "LM Studio (local, privado)",
             "Modelo local (WebGPU/Wasm, 100% en tu equipo)"
@@ -247,6 +253,36 @@
           "type": "string",
           "default": "https://api.z.ai/api/paas/v4",
           "description": "Base URL compatible con OpenAI de Z.ai. Coding Plan: https://api.z.ai/api/coding/paas/v4"
+        },
+        "alpaquitay-ai.openrouter.model": {
+          "type": "string",
+          "default": "meta-llama/llama-3.3-70b-instruct:free",
+          "description": "Modelo de OpenRouter a usar (los sufijos :free usan el tier gratuito con rate limits)"
+        },
+        "alpaquitay-ai.openrouter.baseUrl": {
+          "type": "string",
+          "default": "https://openrouter.ai/api/v1",
+          "description": "Base URL compatible con OpenAI de OpenRouter"
+        },
+        "alpaquitay-ai.github-models.model": {
+          "type": "string",
+          "default": "openai/gpt-5-mini",
+          "description": "Modelo de GitHub Models a usar (openai/gpt-5-mini, openai/gpt-5, deepseek/DeepSeek-V3-0324, meta/Llama-3.3-70B-Instruct, ...)"
+        },
+        "alpaquitay-ai.github-models.baseUrl": {
+          "type": "string",
+          "default": "https://models.github.ai/inference",
+          "description": "Base URL compatible con OpenAI de GitHub Models"
+        },
+        "alpaquitay-ai.workers-ai.model": {
+          "type": "string",
+          "default": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+          "description": "Modelo de Cloudflare Workers AI a usar (@cf/meta/llama-3.3-70b-instruct-fp8-fast, @cf/qwen/qwen2.5-coder-32b-instruct, ...)"
+        },
+        "alpaquitay-ai.workers-ai.baseUrl": {
+          "type": "string",
+          "default": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+          "description": "Base URL OpenAI-compatible de Workers AI. Reemplaza YOUR_ACCOUNT_ID por tu Account ID de Cloudflare (Workers & Pages → tu cuenta)"
         },
         "alpaquitay-ai.routing.enabled": {
           "type": "boolean",

@@ -8,6 +8,9 @@ import { QwenProvider } from './QwenProvider';
 import { GeminiProvider } from './GeminiProvider';
 import { KimiProvider } from './KimiProvider';
 import { ZhipuProvider } from './ZhipuProvider';
+import { OpenRouterProvider } from './OpenRouterProvider';
+import { GitHubModelsProvider } from './GitHubModelsProvider';
+import { WorkersAIProvider } from './WorkersAIProvider';
 import { withProviderMetrics, summarizeProviderMetrics, getProviderMetrics, ProviderMetricsSummary, ProviderCallMetric } from './ProviderMetrics';
 import { getModelInfo, getModelCapabilities } from '../core/ModelCatalog';
 import { selectModelForTask, classifyTaskProfile, RouteCandidate, RouteDecision } from '../routing/TaskRouter';
@@ -145,6 +148,27 @@ export class AIProviderManager {
       ));
     }
 
+    const openrouterKey = await this.secrets.getApiKey('openrouter');
+    if (openrouterKey) {
+      this.registerProvider(new OpenRouterProvider(
+        openrouterKey, cfg.openrouterModel, cfg.openrouterBaseUrl, cfg.requestTimeout
+      ));
+    }
+
+    const githubModelsKey = await this.secrets.getApiKey('github-models');
+    if (githubModelsKey) {
+      this.registerProvider(new GitHubModelsProvider(
+        githubModelsKey, cfg.githubModelsModel, cfg.githubModelsBaseUrl, cfg.requestTimeout
+      ));
+    }
+
+    const workersAiKey = await this.secrets.getApiKey('workers-ai');
+    if (workersAiKey) {
+      this.registerProvider(new WorkersAIProvider(
+        workersAiKey, cfg.workersAiModel, cfg.workersAiBaseUrl, cfg.requestTimeout
+      ));
+    }
+
     await this.selectProvider(cfg.preferredProvider as ProviderType | 'auto');
   }
 
@@ -157,7 +181,7 @@ export class AIProviderManager {
       }
     }
 
-    const priority: ProviderType[] = ['ollama', 'lmstudio', 'local-wasm', 'anthropic', 'openai', 'qwen', 'gemini', 'kimi', 'zhipu'];
+    const priority: ProviderType[] = ['ollama', 'lmstudio', 'local-wasm', 'anthropic', 'openai', 'qwen', 'gemini', 'kimi', 'zhipu', 'openrouter', 'github-models', 'workers-ai'];
     const checks = await Promise.all(
       priority.map(async (type) => {
         const provider = this.providers.get(type);
@@ -219,7 +243,7 @@ export class AIProviderManager {
   async chat(messages: Message[], options?: ChatOptions): Promise<AIResponse> {
     if (!this.activeProvider) {
       throw new Error(
-        'No AI provider available. Start Ollama or LM Studio locally, or configure an API key (Anthropic/OpenAI/Qwen/Gemini/Kimi/Z.ai). Then run "Alpaquitay AI: Refresh Providers".'
+        'No AI provider available. Start Ollama or LM Studio locally, or configure an API key (Anthropic/OpenAI/Qwen/Gemini/Kimi/Z.ai/OpenRouter/GitHub Models/Workers AI). Then run "Alpaquitay AI: Refresh Providers".'
       );
     }
     const merged: ChatOptions = {
@@ -256,7 +280,7 @@ export class AIProviderManager {
       }
       if (!this.activeProvider) {
         throw new Error(
-          'No AI provider available. Start Ollama or LM Studio locally, or configure an API key (Anthropic/OpenAI/Qwen/Gemini/Kimi/Z.ai). Then run "Alpaquitay AI: Refresh Providers".'
+          'No AI provider available. Start Ollama or LM Studio locally, or configure an API key (Anthropic/OpenAI/Qwen/Gemini/Kimi/Z.ai/OpenRouter/GitHub Models/Workers AI). Then run "Alpaquitay AI: Refresh Providers".'
         );
       }
       const probe: Message[] = [{ role: 'user', content: prompt }];

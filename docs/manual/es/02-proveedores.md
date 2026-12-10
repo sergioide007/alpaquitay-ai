@@ -8,7 +8,7 @@ description: Cómo conectar Ollama, LM Studio, el motor local con WebGPU, Anthro
 
 Alpaquitay no trae un modelo propio en la nube ni pasa tus datos por un servidor suyo. Tú eliges quién responde: un modelo en tu equipo o una API en la nube a la que la extensión llama directamente.
 
-## Los nueve proveedores
+## Los doce proveedores
 
 | Proveedor | Dónde corre | Privacidad | Coste | Cómo se activa |
 |---|---|---|---|---|
@@ -21,6 +21,9 @@ Alpaquitay no trae un modelo propio en la nube ni pasa tus datos por un servidor
 | **Google Gemini** | Google AI Studio | Llamada directa, con límite de privacidad | Precio de la API | Clave de API en el llavero del sistema. API nativa `generateContent`. |
 | **Moonshot Kimi** | Nube de Moonshot AI | Llamada directa, con límite de privacidad | Precio de la API | Clave de API en el llavero del sistema. Endpoint compatible con OpenAI. |
 | **Z.ai / Zhipu GLM** | Nube de Z.ai | Llamada directa, con límite de privacidad | Precio de la API | Clave de API en el llavero del sistema. Endpoint compatible con OpenAI (admite URL del Coding Plan). |
+| **OpenRouter** | Nube de OpenRouter | Llamada directa, con límite de privacidad | **Gratis** (modelos `:free`, con rate limit) | Clave de API en el llavero del sistema. Endpoint compatible con OpenAI. |
+| **GitHub Models** | Nube de GitHub | Llamada directa, con límite de privacidad | **Gratis** (rate limit por modelo) | Tu PAT de GitHub en el llavero del sistema. Endpoint compatible con OpenAI. |
+| **Cloudflare Workers AI** | Nube de Cloudflare | Llamada directa, con límite de privacidad | **Gratis** (10 000 neuronas/día) | Token de API en el llavero + Account ID en la URL base. Endpoint compatible con OpenAI. |
 
 ```video
 title: Configurar un proveedor
@@ -43,8 +46,11 @@ Con `alpaquitay-ai.preferredProvider` en `auto` (el valor por defecto), Alpaquit
 7. Gemini (solo si guardaste su clave)
 8. Kimi (solo si guardaste su clave)
 9. Z.ai / Zhipu GLM (solo si guardaste su clave)
+10. OpenRouter (solo si guardaste su clave)
+11. GitHub Models (solo si guardaste su clave)
+12. Cloudflare Workers AI (solo si guardaste su clave)
 
-Es decir: **local primero**. Si prefieres uno concreto, ponlo en `preferredProvider` (`ollama`, `lmstudio`, `local-wasm`, `anthropic`, `openai`, `qwen`, `gemini`, `kimi` o `zhipu`); si ese no está disponible, se vuelve al orden anterior. También puedes cambiar de modelo en cualquier momento con el selector de la cabecera del Hub.
+Es decir: **local primero**. Si prefieres uno concreto, ponlo en `preferredProvider` (`ollama`, `lmstudio`, `local-wasm`, `anthropic`, `openai`, `qwen`, `gemini`, `kimi`, `zhipu`, `openrouter`, `github-models` o `workers-ai`); si ese no está disponible, se vuelve al orden anterior. También puedes cambiar de modelo en cualquier momento con el selector de la cabecera del Hub.
 
 ## Conectar un modelo local
 
@@ -147,6 +153,17 @@ Ambos hablan la API **compatible con OpenAI** de Chat Completions, así que func
 |---|---|---|
 | Kimi | `kimi-k3.1-pro` (por defecto), `kimi-k3.1-pro-highspeed`, `kimi-k3` | Contexto de 1M; URL base `https://api.moonshot.ai/v1` |
 | Z.ai GLM | `glm-5.4` (por defecto), `glm-5.3-flash`, `glm-5v-turbo` (visión) | 1M de contexto / 128k de salida para GLM-5.4; usuarios del Coding Plan cambian `alpaquitay-ai.zhipu.baseUrl` a `https://api.z.ai/api/coding/paas/v4` |
+
+### Proveedores de nivel gratuito
+
+Tres proveedores más, todos compatibles con OpenAI y todos a **$0** para probar el arnés. Pasan por el mismo límite de privacidad y la misma redacción que los proveedores de pago:
+
+1. **OpenRouter** — crea la clave en [openrouter.ai/keys](https://openrouter.ai/keys) y pégala con **Configure AI Provider → OpenRouter (free tier)**. Los modelos que terminan en `:free` usan el nivel gratuito con rate limit diario. Por defecto `meta-llama/llama-3.3-70b-instruct:free`; cualquier id `proveedor/modelo:free` funciona en `alpaquitay-ai.openrouter.model`.
+2. **GitHub Models** — usa tu **PAT de GitHub** como clave (no hace falta nada más). Modelos como `openai/gpt-5-mini` (por defecto), `openai/gpt-5`, `deepseek/DeepSeek-V3-0324` o `meta/Llama-3.3-70B-Instruct`. Rate limit por modelo.
+3. **Cloudflare Workers AI** — crea un API token con permiso **Workers AI** en el panel de Cloudflare y localiza tu **Account ID** (Workers & Pages → tu cuenta). Pon la clave con **Configure AI Provider → Cloudflare Workers AI** y edita `alpaquitay-ai.workers-ai.baseUrl` a `https://api.cloudflare.com/client/v4/accounts/TU_ACCOUNT_ID/ai/v1`. 10 000 neuronas/día en el nivel gratuito.
+
+> [!WARNING]
+> Los niveles gratuitos son para probar, no para producción: tienen rate limits y las condiciones de datos del proveedor upstream cambian en cada caso. OpenRouter puede registrar o entrenar con los *prompts* de los endpoints `:free`; GitHub Models conserva las peticiones brevemente para monitorización de abuso; Workers AI consume la cuota de tu cuenta de Cloudflare. La nota de privacidad de cada modelo se muestra en **Settings → AI Provider** al seleccionarlo, y la redacción del límite de privacidad sigue aplicándose antes de que nada salga de tu equipo.
 
 ### Enrutado por tarea y fallback
 
