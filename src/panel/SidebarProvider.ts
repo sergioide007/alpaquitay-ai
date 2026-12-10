@@ -154,7 +154,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   public _html(webview: vscode.Webview): string {
     const nonce = crypto.randomBytes(16).toString('hex');
-    const iconUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'resources', 'activitybar-icon.svg')).toString();
+    const iconUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'resources', 'icon.png')).toString();
     return `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -204,13 +204,14 @@ body{
   border:1px solid var(--alp-border);
   border-radius:8px;
 }
-.hero-logo{
-  width:34px;
-  height:34px;
+.hero img{
+  width:40px;
+  height:40px;
+  border-radius:9px;
   flex-shrink:0;
-  background:var(--alp-accent);
-  -webkit-mask:var(--logo) center/contain no-repeat;
-  mask:var(--logo) center/contain no-repeat;
+}
+.hero-title .ai{
+  color:var(--alp-accent);
 }
 .hero-meta{min-width:0;flex:1}
 .hero-title{font-weight:700;font-size:13px;letter-spacing:.02em}
@@ -314,9 +315,9 @@ body{
   private _body(iconUri: string): string {
     return `
 <section class="hero">
-  <div class="hero-logo" style="--logo:url('${iconUri}')" role="img" aria-label="Alpaquitay AI"></div>
+  <img src="${iconUri}" alt="Alpaquitay AI">
   <div class="hero-meta">
-    <div class="hero-title">Alpaquitay AI</div>
+    <div class="hero-title">Alpaquitay <span class="ai">AI</span></div>
     <div class="hero-sub" id="providerLabel">Detectando proveedor&hellip;</div>
   </div>
 </section>
