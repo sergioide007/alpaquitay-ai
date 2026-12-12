@@ -283,6 +283,34 @@ export function systemNodesFromSpecText(text: string, opts: { allowInfra?: boole
   return dedupe(out, MAX_SYSTEM_NODES);
 }
 
+// ── 3b. Módulos locales: src/index.js + src/services/*.js ⇒ nodos reales ─────
+// Un proyecto Node puro sin dependencias externas no produce nodos de deps ni de
+// spec — sin esto el canvas queda vacío (farmacia-live-7).  Los archivos fuente
+// existentes son evidencia suficiente para dibujar entrypoint + módulos.
+
+const LOCAL_ENTRY_RE = /(?:^|\/)(?:index|main|app|server|cli)\.[a-z0-9]+$/i;
+const LOCAL_SKIP_RE = /^(?:tests?|__tests__|node_modules|dist|out|build|coverage|\.)\//i;
+const LOCAL_TEST_RE = /\.(?:test|spec)\.[a-z0-9]+$/i;
+
+export function localModuleNodes(paths: string[]): SystemNodeSpec[] {
+  const out: SystemNodeSpec[] = [];
+  const seen = new Set<string>();
+  for (const raw of paths) {
+    if (out.length >= 8) { break; }
+    const rel = raw.replace(/\\/g, '/');
+    if (LOCAL_SKIP_RE.test(rel) || LOCAL_TEST_RE.test(rel)) { continue; }
+    const base = rel.split('/').pop() ?? '';
+    const stem = base.replace(/\.[^.]+$/, '');
+    if (!stem || seen.has(stem.toLowerCase())) { continue; }
+    seen.add(stem.toLowerCase());
+    const isEntry = LOCAL_ENTRY_RE.test(rel);
+    const type: ArchNodeType = isEntry ? 'api' : /valid|auth|segur/i.test(stem) ? 'auth' : 'service';
+    const name = isEntry ? 'Entrypoint' : stem.charAt(0).toUpperCase() + stem.slice(1);
+    out.push({ type, name, source: 'workspace' });
+  }
+  return out;
+}
+
 // ── 4. Fusión: lo concreto del workspace manda, lo genérico del spec cede ────
 
 const GENERIC_NAMES = new Set([

@@ -1,7 +1,7 @@
 import {
   SystemEvidence, SystemNodeSpec,
   systemNodesFromEvidence, systemNodesFromSpecText,
-  composeServiceNodes, mergeSystemNodes, epicNodeType, architectureSummary
+  composeServiceNodes, mergeSystemNodes, epicNodeType, architectureSummary, localModuleNodes
 } from '../../../core/context/SystemArchitecture';
 
 const ev = (partial: Partial<SystemEvidence>): SystemEvidence => ({
@@ -183,5 +183,27 @@ describe('SystemArchitecture — arquitectura del sistema (no solo épicas)', ()
     it('cadena vacía cuando no hay sistema detectado', () => {
       expect(architectureSummary([], 0)).toBe('');
     });
+  });
+});
+
+describe('localModuleNodes (proyecto Node puro sin deps)', () => {
+  it('mapea src/index.js a Entrypoint y services/* a módulos', () => {
+    const nodes = localModuleNodes([
+      'src/index.js', 'src/services/domain.js', 'src/services/workflow.js',
+      'src/services/validation.js', 'tests/app.test.js', 'src/utils.test.js',
+    ]);
+    const map = new Map(nodes.map(n => [n.name, n.type]));
+    expect(map.get('Entrypoint')).toBe('api');
+    expect(map.get('Domain')).toBe('service');
+    expect(map.get('Workflow')).toBe('service');
+    expect(map.get('Validation')).toBe('auth');
+    // tests nunca generan nodos
+    expect(nodes.some(n => /test/i.test(n.name))).toBe(false);
+  });
+
+  it('deduplica por stem y respeta el cap', () => {
+    const nodes = localModuleNodes(['src/index.js', 'src/nested/index.ts', 'src/a.js', 'src/b.js', 'src/c.js', 'src/d.js', 'src/e.js', 'src/f.js', 'src/g.js']);
+    expect(nodes.length).toBeLessThanOrEqual(8);
+    expect(nodes.filter(n => n.name === 'Entrypoint')).toHaveLength(1);
   });
 });

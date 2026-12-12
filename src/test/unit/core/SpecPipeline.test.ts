@@ -114,9 +114,12 @@ describe('greenfield stack plan', () => {
     }
     const node = greenfieldStackPlan('web app');
     expect(node.manifest).toBe('package.json');
-    // Zero-dependency golden path: runnable before any npm install (no node_modules/tsc).
+    // Zero-dependency golden path: runnable `npm start` before any npm install.
     expect(node.build).toBe('node --test');
     expect(node.test).toBe('node --test');
+    expect(node.scaffold.join(' ')).toContain('"type": "module"');
+    expect(node.scaffold.join(' ')).toContain('"start": "node src/index.js"');
+    expect(node.scaffold.join(' ')).toContain('node --check');
     expect(node.entry).toBe('src/index.js');
     expect(greenfieldStackPlan('api python').manifest).toContain('pyproject.toml');
     expect(greenfieldStackPlan('api python').test).toBe('pytest');

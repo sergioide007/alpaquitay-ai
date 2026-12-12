@@ -40,3 +40,14 @@ describe('quality evidence', () => {
     expect(parseQualityEvidence('not-json')).toBeNull();
   });
 });
+
+describe('zeroTestsRan — suite vacía no es verde', () => {
+  it('detecta "# tests 0" de node --test y "Tests: 0" de jest', async () => {
+    const { zeroTestsRan } = await import('../../../core/sdlc/QualityEvidence');
+    expect(zeroTestsRan('# tests 0\n# pass 0\n# fail 0')).toBe(true);
+    expect(zeroTestsRan('Tests:       0 total, 0 passed')).toBe(true);
+    expect(zeroTestsRan('# tests 3\n# pass 3\n# fail 0')).toBe(false);
+    expect(zeroTestsRan('Tests:       4 passed, 4 total')).toBe(false);
+    expect(zeroTestsRan('')).toBe(false);
+  });
+});

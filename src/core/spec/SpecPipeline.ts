@@ -241,7 +241,7 @@ const GREENFIELD_STACKS: Record<GreenfieldStackId, GreenfieldStack> = {
     id: 'node', label: 'Node.js', manifest: 'package.json',
     // Zero-dependency golden path: plain JS + node:test, runnable before any npm install.
     build: 'node --test', test: 'node --test',
-    scaffold: ['"type": "module" en package.json', 'tests/*.test.js'],
+    scaffold: ['"type": "module" + "main": "src/index.js" en package.json', '"start": "node src/index.js", "build": "node --check src/index.js", "test": "node --test"', 'tests/*.test.js'],
     sourceDir: 'src', testDir: 'tests', entry: 'src/index.js',
   },
   python: {

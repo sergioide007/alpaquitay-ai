@@ -71,7 +71,7 @@ describe('Review con agentes + techo real', () => {
   });
 
   it('alcance: tests/, README.md y manifests pasan aunque sources solo tenga src', () => {
-    expect(reviewDiff('tests/index.test.ts', '', 'test("x", () => {})', ['src']).pass).toBe(true);
+    expect(reviewDiff('tests/index.test.ts', '', 'import { x } from \'../src/index.js\';\ntest("x", () => {})', ['src']).pass).toBe(true);
     expect(reviewDiff('test/foo.py', '', 'def test_x():\n    assert True', ['src']).pass).toBe(true);
     expect(reviewDiff('README.md', '', '# Farmacia online', ['src']).pass).toBe(true);
     expect(reviewDiff('package.json', '', '{"name":"x"}', ['src']).pass).toBe(true);
@@ -169,5 +169,39 @@ describe('skeleton fallback y constraint zero-deps', () => {
     // con dependencias instaladas la regla no aplica
     expect(stackConstraintPrompt('node')).not.toContain('require()');
     expect(stackConstraintPrompt('python', { nodeZeroDeps: true })).not.toContain('require()');
+  });
+});
+
+describe('guardrails de calidad de aplicación (farmacia-live-7)', () => {
+  it('bloquea require()/__dirname en proyecto Node ESM', () => {
+    const cjs = "const { v4 } = require('uuid');\nconst path = __dirname + '/x';\nmodule.exports = {};\n";
+    expect(reviewDiff('src/services/workflow.js', '', cjs, ['src'], { nodeEsm: true }).pass).toBe(false);
+    const r = reviewDiff('src/services/workflow.js', '', cjs, ['src'], { nodeEsm: true });
+    expect(r.findings.some(f => f.rule === 'esm/cjs' && f.level === 'block')).toBe(true);
+    // sin "type": "module" el mismo archivo CommonJS es válido
+    expect(reviewDiff('src/services/workflow.js', '', cjs, ['src']).pass).toBe(true);
+  });
+
+  it('bloquea mezcla ESM + CommonJS en el mismo archivo', () => {
+    const mixed = "import fs from 'node:fs';\nconst x = require('uuid');\nexport function f() { return x; }\n";
+    const r = reviewDiff('src/a.js', '', mixed, ['src']);
+    expect(r.pass).toBe(false);
+    expect(r.findings.some(f => f.rule === 'esm/cjs')).toBe(true);
+  });
+
+  it('avisa cuando un módulo de src/ no exporta nada', () => {
+    const r = reviewDiff('src/services/pagos.js', '', 'function calcular() {\n  return 1;\n}\n', ['src']);
+    expect(r.findings.some(f => f.rule === 'exports' && f.level === 'warn')).toBe(true);
+    // el entrypoint está exento: un servidor no necesita exportar
+    expect(reviewDiff('src/index.js', '', 'function boot() {\n  return 1;\n}\n', ['src']).findings.some(f => f.rule === 'exports')).toBe(false);
+  });
+
+  it('bloquea tests/*.test.js sin casos test() o sin importar de src/', () => {
+    const vacio = "import assert from 'node:assert';\nassert.equal(1, 1);\n";
+    expect(reviewDiff('tests/app.test.js', '', vacio, ['src']).pass).toBe(false);
+    const sinSrc = "import { test } from 'node:test';\ntest('x', () => {\n  assert.ok(true);\n});\n";
+    expect(reviewDiff('tests/app.test.js', '', sinSrc, ['src']).pass).toBe(false);
+    const bueno = "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { main } from '../src/index.js';\ntest('main', () => {\n  assert.ok(main);\n});\n";
+    expect(reviewDiff('tests/app.test.js', '', bueno, ['src']).pass).toBe(true);
   });
 });

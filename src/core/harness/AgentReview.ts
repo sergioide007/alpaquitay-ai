@@ -228,12 +228,44 @@ export function skeletonCodeFor(title: string, relPath: string, stack: TaskStack
   }
 }
 
-export function reviewDiff(relPath: string, before: string, after: string, sources: string[], opts: { allowRewrite?: boolean } = {}): ReviewReport {
+// ── ESM/CJS consistency, exports and real tests ───────────────────────────────
+// A Node ESM project ("type": "module") crashes on require()/__dirname, a src/
+// module without exports is unreachable, and a *.test.* file without test()
+// cases or a src/ import is a false-positive green (farmacia-live-7).
+
+const CJS_TOKEN_RE = /\brequire\s*\(|\b__dirname\b|\b__filename\b|\bmodule\.exports\b|\bexports\.\w+\s*=/;
+const ESM_TOKEN_RE = /^\s*(?:import\s[\w{*'"].*from\s|import\s*['"]|export\s)/m;
+const HAS_EXPORT_RE = /\bexport\s+(?:async\s+)?(?:function|class|const|let|var|default|\{)|\bmodule\.exports\b|\bexports\.\w+\s*=/;
+const TEST_CASE_RE = /\b(?:test|it)\s*\(/;
+const SRC_IMPORT_RE = /(?:from|require\()\s*['"][^'"]*\bsrc\//;
+const ENTRYPOINT_RE = /(?:^|\/)(?:index|main|app|server|cli)\.[mc]?[jt]sx?$/i;
+
+export function reviewDiff(relPath: string, before: string, after: string, sources: string[], opts: { allowRewrite?: boolean; nodeEsm?: boolean } = {}): ReviewReport {
   const findings: ReviewFinding[] = [];
   if (/\.env$|\.pem$|\.key$|id_rsa/i.test(relPath)) {
     findings.push({ level: 'block', rule: 'seguridad', detail: `ruta protegida: ${relPath}` });
   }
   const relNorm = relPath.replace(/\\/g, '/');
+  const isJsFile = /\.[mc]?[jt]sx?$/i.test(relNorm);
+  const hasCjs = isJsFile && CJS_TOKEN_RE.test(after);
+  const hasEsm = isJsFile && ESM_TOKEN_RE.test(after);
+  if (hasEsm && hasCjs) {
+    findings.push({ level: 'block', rule: 'esm/cjs', detail: 'mezcla sintaxis ES Modules (import/export) y CommonJS (require/__dirname): elige una sola' });
+  } else if (opts.nodeEsm && hasCjs) {
+    findings.push({ level: 'block', rule: 'esm/cjs', detail: 'Usa sintaxis ES Modules (import/export), no require() ni __dirname — el proyecto es "type": "module"' });
+  }
+  if (isJsFile && /^(?:src|lib)\//.test(relNorm) && !ENTRYPOINT_RE.test(relNorm) && !HAS_EXPORT_RE.test(after)) {
+    findings.push({ level: 'warn', rule: 'exports', detail: 'módulo en src/ sin export: otros archivos no podrán importarlo' });
+  }
+  const baseName = relNorm.split('/').pop() ?? relNorm;
+  if (/\.(?:test|spec)\.[a-z0-9]+$/i.test(baseName)) {
+    if (!TEST_CASE_RE.test(after)) {
+      findings.push({ level: 'block', rule: 'tests', detail: 'archivo de test sin casos test()/it(): no prueba nada' });
+    }
+    if (!SRC_IMPORT_RE.test(after)) {
+      findings.push({ level: 'block', rule: 'tests', detail: 'el test no importa desde src/: debe probar el módulo real' });
+    }
+  }
   const outsideSources = sources.length > 0 && !sources.some(s => {
     const src = s.replace(/\\/g, '/');
     return src === '.' || relNorm === src || relNorm.startsWith(src + '/');

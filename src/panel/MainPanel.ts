@@ -20,7 +20,7 @@ import {
 import { doraFrom, doraMarkdown } from '../core/platform/Dora';
 import { classifyFailure, postmortemMarkdown } from '../core/platform/Postmortem';
 import { dodGateForDone, dodGateMarkdown } from '../core/sdlc/DefinitionOfDone';
-import { QualityEvidence, QualityCheck, parseQualityEvidence } from '../core/sdlc/QualityEvidence';
+import { QualityEvidence, QualityCheck, parseQualityEvidence, zeroTestsRan } from '../core/sdlc/QualityEvidence';
 import { nextActionForBlockers } from '../core/sdlc/GateAdvice';
 import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform/DebtTracker';
 import { onboard } from '../core/platform/Onboard';
@@ -51,7 +51,7 @@ import { detectSourceLayout } from '../core/spec/SourceLayout';
 import type { WorkspaceFingerprint } from '../core/context/WorkspaceFingerprinter';
 import {
   SystemEvidence, SystemNodeSpec,
-  systemNodesFromEvidence, systemNodesFromSpecText,
+  systemNodesFromEvidence, systemNodesFromSpecText, localModuleNodes,
   composeServiceNodes, mergeSystemNodes, epicNodeType, architectureSummary,
   MAX_EPIC_MODULES
 } from '../core/context/SystemArchitecture';
@@ -742,6 +742,7 @@ export class MainPanel {
       const cp = await this._checkpoints.save('apply-diffs');
       let fpSources: string[] = [];
       try { fpSources = (await this._fingerprinter.fingerprint()).sourceDirs; } catch { /* review sigue */ }
+      const nodeEsm = await this._isNodeEsmProject();
       let ok = 0;
       let blocked = 0;
       const appliedByTask = new Map<string, { files: string[]; title: string; epicTitle: string }>();
@@ -762,7 +763,7 @@ export class MainPanel {
             const current = exists.exists
               ? (await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string }).content
               : '';
-            const rebasedReview = reviewDiff(rel, current, after, fpSources, { allowRewrite: allowsRewrite(pending.taskTitle) });
+            const rebasedReview = reviewDiff(rel, current, after, fpSources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
             this._post({ type: 'chat-chunk', content: reviewMarkdown(rel, rebasedReview) });
             if (!rebasedReview.pass) { blocked++; continue; }
             const newKey = `pending-diff:${rel}`;
@@ -782,7 +783,7 @@ export class MainPanel {
           const v = guardWrite(rel);
           if (v.verdict === 'deny') { this._post({ type: 'chat-chunk', content: `Bloqueado: ${v.reason}` }); blocked++; continue; }
           // Cap.12: review con agente antes de escribir (local, sin LLM).
-          const rev = reviewDiff(rel, before, after, pending.kind === 'document' ? [] : fpSources, { allowRewrite: allowsRewrite(pending.taskTitle) });
+          const rev = reviewDiff(rel, before, after, pending.kind === 'document' ? [] : fpSources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
           this._post({ type: 'chat-chunk', content: reviewMarkdown(rel, rev) });
           if (!rev.pass) { blocked++; logDecision(this.mcpManager, `review-blocked:${rel}`, { route: 'code', lane: 'build', confidence: 1, reasons: rev.findings.map(f => f.detail), needsConfirm: false, chip: '⛔ review' }, {}).catch(() => { }); continue; }
           const exists = await this.mcpManager.executeTool('filesystem', 'file_exists', { path: rel }) as { exists: boolean };
@@ -1555,6 +1556,15 @@ export class MainPanel {
     return fingerprint.languages.length > 0 || fingerprint.pkgManager !== 'unknown' || (await this._hasCodeFiles());
   }
 
+  /** True when package.json declares "type": "module" — .js files are ESM then. */
+  private async _isNodeEsmProject(): Promise<boolean> {
+    try {
+      const res = await this.mcpManager.executeTool('filesystem', 'read_file', { path: 'package.json' }) as { content?: string };
+      const pkg = JSON.parse(res?.content ?? '{}') as { type?: string };
+      return pkg?.type === 'module';
+    } catch { return false; }
+  }
+
   private async _fixBuildErrors(
     provider: AIProvider,
     modelName: string,
@@ -1612,7 +1622,7 @@ export class MainPanel {
         };
         if (pathGuard.verdict === 'deny') { reject(pathGuard.reason); continue; }
         if (isLikelyTruncated(code, fp)) { reject('salida truncada (llaves/paréntesis sin cerrar)'); continue; }
-        const repairReview = reviewDiff(relPosix, currentCode, code, []);
+        const repairReview = reviewDiff(relPosix, currentCode, code, [], { nodeEsm: await this._isNodeEsmProject() });
         if (!repairReview.pass) {
           reject(repairReview.findings.filter(f => f.level === 'block').map(f => `${f.rule}: ${f.detail}`).join('; '));
           continue;
@@ -1669,16 +1679,17 @@ export class MainPanel {
     if (cmds.test) {
       this._post({ type: 'chat-chunk', content: `\n\n*Tests: \`${cmds.test}\`...*` });
       const res = await this._runCommand(cmds.test, TEST_TIMEOUT_MS);
+      const emptySuite = res.success && zeroTestsRan(res.output);
       tests = {
         command: cmds.test,
-        status: res.success ? 'passed' : 'failed',
-        ...(!res.success ? { detail: res.timedOut ? `tiempo agotado tras ${TEST_TIMEOUT_MS / 1000}s` : (res.output.slice(-500) || 'exit code no-cero') } : {}),
+        status: res.success && !emptySuite ? 'passed' : 'failed',
+        ...((!res.success || emptySuite) ? { detail: emptySuite ? '0 tests ejecutados: añade casos con node:test' : (res.timedOut ? `tiempo agotado tras ${TEST_TIMEOUT_MS / 1000}s` : (res.output.slice(-500) || 'exit code no-cero')) } : {}),
       };
       this._post({
         type: 'chat-chunk',
-        content: res.success
+        content: res.success && !emptySuite
           ? `\n  all tests pass`
-          : `\n  tests fallaron; se requiere un nuevo diff revisable:\n\`\`\`\n${res.output.slice(-1500)}\n\`\`\``,
+          : `\n  tests fallaron; se requiere un nuevo diff revisable:\n\`\`\`\n${(emptySuite ? '0 tests ejecutados: la suite no contiene casos test()/it() que importen de src/.' : res.output.slice(-1500))}\n\`\`\``,
       });
     }
 
@@ -2061,6 +2072,13 @@ export class MainPanel {
           ? `\nCurrent content of ${targetRel} (PRESERVE existing functionality; output the COMPLETE updated file, modify as little as possible):\n\`\`\`${ext}\n${before.slice(0, 2500)}${before.length > 2500 ? '\n// … (truncated)' : ''}\n\`\`\`\n`
           : '';
 
+        // Entrypoint files must be a real runnable server, not generic fs helpers —
+        // otherwise `npm start` has nothing to boot (farmacia-live-7).
+        const entryHint = /(^|\/)(?:index|main|app|server)\.[mc]?[jt]sx?$/i.test(targetRel) &&
+          (taskStack === 'node' || taskStack === 'typescript')
+          ? ' This is the project entrypoint: expose JSON endpoints for the domain with node:http (GET /health plus the domain GET/POST routes), start the server only when run directly (import.meta.url vs process.argv[1]), and keep it minimal.'
+          : '';
+
         // Small models echo back prompt labels ("Spec context:", "## NOW GENERATE:") as code.
         // Use an ultra-minimal prompt that starts with a direct code instruction.
         const codePrompt = smallModel
@@ -2078,6 +2096,7 @@ export class MainPanel {
           (isTestTaskTitle(task.title) && (taskStack === null || taskStack === 'node' || taskStack === 'typescript')
             ? ' Write at most 2 short unit tests (maximum 25 lines total) using node:test and node:assert/strict importing the exported functions from ../src/. No comments, no large mock objects.'
             : '') +
+          entryHint +
           (before.trim() !== '' ? ' Output the COMPLETE updated file.' : '')
           : `${masterPrompt}\n\n` +
           `## NOW GENERATE:\n` +
@@ -2089,6 +2108,7 @@ export class MainPanel {
           (stackSection ? `\n\n${stackSection.trim()}` : '') +
           (stackRule ? `\n\n${stackRule}` : '') +
           (exportsSection ? `\n\n${exportsSection.trim()}` : '') +
+          entryHint +
           existingSection +
           (specStateSection ? `\n\n${specStateSection.trim()}` : '');
 
@@ -2655,7 +2675,18 @@ export class MainPanel {
     const infraEvidence = [...fromWorkspace, ...fromCompose].some(n =>
       ['storage', 'lambda', 'queue', 'cache', 'container', 'cdn'].includes(n.type));
     const fromSpec = systemNodesFromSpecText(specData.markdown, { allowInfra: infraEvidence });
-    const systemSpecs = mergeSystemNodes(mergeSystemNodes(fromWorkspace, fromCompose), fromSpec);
+    // Node-puro sin deps: los módulos fuente existentes son la evidencia del canvas.
+    let localFiles: string[] = [];
+    try {
+      const uris = await vscode.workspace.findFiles(
+        'src/**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,py,java,go,rs,cs,php}',
+        '**/{node_modules,dist,out,build,coverage,tests,__tests__}/**',
+        12
+      );
+      localFiles = uris.map(u => nodePath.relative(this.workspaceRoot, u.fsPath).replace(/\\/g, '/'));
+    } catch { /* canvas sigue con lo demás */ }
+    const fromModules = localModuleNodes(localFiles);
+    const systemSpecs = mergeSystemNodes(mergeSystemNodes(mergeSystemNodes(fromWorkspace, fromCompose), fromModules), fromSpec);
 
     // 2) Módulos de épica: complemento funcional sin duplicar componentes del sistema.
     //    "## Epic:" headings are plan scaffolding, not services — strip the prefix,
