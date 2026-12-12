@@ -252,6 +252,7 @@ export type ExtensionMessage =
   | { type: 'task-work-blocked'; taskId: string; title: string; blockers: string[] }
   | { type: 'task-work-done'; taskId: string; title: string }
   | { type: 'task-work-error'; taskId: string; error: string }
+  | { type: 'task-work-abort'; taskId: string; title: string; reason: string }
   | { type: 'task-correction-needed'; taskId: string; title: string }
   | { type: 'settings-data'; settings: Record<string, unknown> }
   | { type: 'arch-data'; diagram: ArchDiagram; summary?: string }

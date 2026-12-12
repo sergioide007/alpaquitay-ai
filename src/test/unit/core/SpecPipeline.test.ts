@@ -161,6 +161,9 @@ describe('buildFallbackSpec', () => {
     expect(md).toContain('`node --test`');
     expect(md).not.toContain('`tsc`');
     expect(md).toContain('src/index.js');   // task 2 anchors the exact entrypoint file
+    expect(md).toContain('máximo 40 líneas'); // small models: bounded module, flows split out
+    expect(md).toContain('services/workflow.js');
+    expect(md).toContain('services/validation.js');
     expect(md).toContain('farmacia');
     const py = buildFallbackSpec('API de reservas en python con fastapi', empty, 'greenfield');
     expect(py).toContain('pyproject.toml');

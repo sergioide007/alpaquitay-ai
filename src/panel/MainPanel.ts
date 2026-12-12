@@ -1992,6 +1992,7 @@ export class MainPanel {
 
       // -- Phase 2: Generate reviewable changes (no workspace writes) -----------
       const written: string[] = [];
+      let discardReason = 'ningún diff sobrevivió a la revisión';
 
       // Spec file path for protection check
       const specAbsPath = nodePath.resolve(this.specManager.specPath);
@@ -2059,7 +2060,7 @@ export class MainPanel {
           (exportsSection ? `\n${exportsSection}` : '') +
           existingSection +
           `\nOutput ONLY the raw ${language} code. First line must be code, not prose.` +
-          ` Keep the implementation concise (under 65 lines), self-contained, with no boilerplate comments, and ensure every bracket and brace is closed.` +
+          ` Write a minimal, complete module with at most 3 small exported functions (maximum 35 lines total). No demo data, no console.log examples, no comments. Ensure every { and ( is closed.` +
           (before.trim() !== '' ? ' Output the COMPLETE updated file.' : '')
           : `${masterPrompt}\n\n` +
           `## NOW GENERATE:\n` +
@@ -2079,10 +2080,11 @@ export class MainPanel {
           if (isLikelyTruncated(content, targetRel)) {
             this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` llegó truncado — reintentando pidiendo el archivo completo...` });
             const retryPrompt = `${codePrompt}\n\nWARNING: the previous answer was TRUNCATED mid-file (unbalanced braces, parens or strings). Output the COMPLETE file again — compact but with every block, brace, string and statement properly closed. Do not stop early.` +
-              (smallModel ? ' Keep it under 65 lines, self-contained, no boilerplate comments.' : '');
+              (smallModel ? ' Reduce scope to a minimal module of 20-30 lines with only the basic exports the task requires — shorter is better than truncated.' : '');
             content = await generateCode(provider, retryPrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
             if (isLikelyTruncated(content, targetRel)) {
               this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue truncado tras el reintento — diff descartado para no proponer código roto.` });
+              discardReason = `\`${targetRel}\` llegó truncado dos veces`;
               continue;
             }
           }
@@ -2101,6 +2103,7 @@ export class MainPanel {
             );
             if (isLikelyTruncated(content, targetRel)) {
               this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` llegó truncado en el reintento — diff descartado.` });
+              discardReason = `\`${targetRel}\` llegó truncado en el reintento de diff vacío`;
               continue;
             }
             fd = unifiedDiff(targetRel, before, content);
@@ -2108,6 +2111,7 @@ export class MainPanel {
               (before.trim() !== '' && content.trim() === before.trim());
             if (stillEmpty) {
               this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue sin cambios tras el reintento — diff vacío descartado.` });
+              discardReason = `\`${targetRel}\` no produjo cambios reales`;
               continue;
             }
           }
@@ -2165,15 +2169,21 @@ export class MainPanel {
 
       } else if (filePaths.length === 0) {
         this._post({ type: 'chat-chunk', content: `\n\n[info] El AI no identified archivos para crear. Usa el skill \`create-file\` o especifica la ruta en la tarea.` });
-        this._post({ type: 'chat-done', model: planModel });
-      } else {
-        this._post({ type: 'chat-chunk', content: `\n\n(!)  No se pudieron escribir los archivos. Verifica que el workspace este abierto y sea accesible.` });
-        // Every file was discarded (truncation, guard, error): nothing is pending,
-        // so the card goes back to Todo instead of sitting in-progress forever.
         this.specManager.setBoardStatus(task.id, 'todo');
         const taskRef = specData.tasks.find(t => t.id === task.id);
         if (taskRef) { taskRef.done = false; taskRef.status = 'todo'; }
         this._post({ type: 'spec-data', data: specData });
+        this._post({ type: 'task-work-abort', taskId: task.id, title: task.title, reason: 'el planificador no propuso ninguna ruta' });
+        this._post({ type: 'chat-done', model: planModel });
+      } else {
+        this._post({ type: 'chat-chunk', content: `\n\n(!)  No se pudieron escribir los archivos. Verifica que el workspace este abierto y sea accesible.` });
+        // Every file was discarded (truncation, guard, error): nothing is pending,
+        // so the card goes back to Todo and the "AI is building" banner clears.
+        this.specManager.setBoardStatus(task.id, 'todo');
+        const taskRef = specData.tasks.find(t => t.id === task.id);
+        if (taskRef) { taskRef.done = false; taskRef.status = 'todo'; }
+        this._post({ type: 'spec-data', data: specData });
+        this._post({ type: 'task-work-abort', taskId: task.id, title: task.title, reason: discardReason });
         this._post({ type: 'chat-done', model: planModel });
       }
 
@@ -2278,16 +2288,17 @@ export class MainPanel {
       const plan = greenfieldStackPlan(request);
       const domain = greenfieldSubject(request);
       const scaffold = plan.scaffold.length ? ` y la estructura base (${plan.scaffold.join(', ')})` : '';
+      const codeExt = plan.entry.split('.').pop() ?? 'js';
       return (
         `## Epic: Base del proyecto — ${domain}\n` +
         `- [ ] Crear ${plan.manifest} con comandos "build" (\`${plan.build}\`) y "test" (\`${plan.test}\`) ejecutables${scaffold}\n` +
-        `- [ ] Crear el módulo principal en ${plan.entry} con las funciones base de ${domain}\n` +
+        `- [ ] Crear el módulo principal mínimo en ${plan.entry} con las funciones base exportadas (máximo 40 líneas)\n` +
         `- [ ] Crear la estructura ${plan.label} en ${plan.sourceDir}/\n` +
         `- [ ] Redactar el README con el objetivo, el stack y cómo ejecutar build y tests\n\n` +
         `## Epic: Funcionalidad principal — ${domain}\n` +
         `- [ ] Modelar las entidades y reglas de ${domain} en ${plan.sourceDir}\n` +
-        `- [ ] Implementar el primer flujo completo de ${domain}\n` +
-        `- [ ] Validar entradas y manejar errores del flujo principal\n\n` +
+        `- [ ] Implementar el primer flujo completo de ${domain} en ${plan.sourceDir}/services/workflow.${codeExt}\n` +
+        `- [ ] Validar entradas y manejar errores del flujo principal en ${plan.sourceDir}/services/validation.${codeExt}\n\n` +
         `## Epic: Calidad y entrega\n` +
         `- [ ] Cubrir el flujo principal con pruebas automatizadas en ${plan.testDir}\n` +
         `- [ ] Ejecutar build y tests, corregir lo que falle y documentar el uso local\n`
@@ -4608,6 +4619,7 @@ window.addEventListener('message', e => {
     case 'task-work-blocked':      onTaskWorkBlocked(msg.taskId, msg.title, msg.blockers); break;
     case 'task-work-done':         onTaskWorkDone(msg.taskId, msg.title); break;
     case 'task-work-error':        onTaskWorkError(msg.taskId, msg.error); break;
+    case 'task-work-abort':        onTaskWorkAbort(msg.taskId, msg.title, msg.reason); break;
     case 'task-correction-needed': showCorrectionForm(msg.taskId, msg.title); break;
     case 'settings-data':          S.settings = msg.settings; renderSettings(msg.settings); break;
     case 'arch-data':              S.arch = msg.diagram || { nodes:[], edges:[] }; renderArch(); if(msg.summary) toast(msg.summary,'ok'); break;
@@ -4868,6 +4880,7 @@ function onTaskWorkReview(taskId, title, files) { workingTasks.delete(taskId); b
 function onTaskWorkBlocked(taskId, title, blockers) { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.set(taskId, blockers || []); renderBoard(); toast('DoD gate blocked: ' + title + (blockers && blockers.length ? ' · ' + blockers[0] : ''), 'info'); }
 function onTaskWorkDone(taskId, title)    { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.delete(taskId); renderBoard(); toast('Verified: ' + title, 'ok'); }
 function onTaskWorkError(taskId, error)   { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.delete(taskId); renderBoard(); toast('Task error: ' + error, 'err'); }
+function onTaskWorkAbort(taskId, title, reason) { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.delete(taskId); renderBoard(); addSystemMessage('Aborted: ' + title + ' — ' + reason); }
 function showCorrectionForm(taskId, title) {
   hideEmpty();
   const div = document.createElement('div'); div.className = 'msg correction-msg';

@@ -346,6 +346,7 @@ export function buildFallbackSpec(request: string, fp: WorkspaceFingerprint | nu
 
   if (kind === 'greenfield') {
     const stack = greenfieldStackPlan(request);
+    const codeExt = stack.entry.split('.').pop() ?? 'js';
     const scaffold = stack.scaffold.length ? ` y la estructura base (${stack.scaffold.join(', ')})` : '';
     return [
       title, '',
@@ -353,14 +354,14 @@ export function buildFallbackSpec(request: string, fp: WorkspaceFingerprint | nu
       en
         ? `- [ ] Create ${stack.manifest} with working "build" (\`${stack.build}\`) and "test" (\`${stack.test}\`) commands${scaffold}`
         : `- [ ] Crear ${stack.manifest} con comandos "build" (\`${stack.build}\`) y "test" (\`${stack.test}\`) ejecutables${scaffold}`,
-      en ? `- [ ] Create the main module at ${stack.entry} with the core ${subject} functions` : `- [ ] Crear el módulo principal en ${stack.entry} con las funciones base de ${subject}`,
+      en ? `- [ ] Create the minimal main module at ${stack.entry} with the base exported functions (max 40 lines)` : `- [ ] Crear el módulo principal mínimo en ${stack.entry} con las funciones base exportadas (máximo 40 líneas)`,
       en ? `- [ ] Scaffold the ${stack.label} layout under ${stack.sourceDir}/` : `- [ ] Crear la estructura ${stack.label} en ${stack.sourceDir}/`,
       en ? '- [ ] Write the README with the goal, the stack and how to run build and tests' : '- [ ] Redactar el README con el objetivo, el stack y cómo ejecutar build y tests',
       '',
       `## Epic: ${t.mainEpic}`,
       en ? `- [ ] Model the core entities and rules of ${subject} in ${stack.sourceDir}` : `- [ ] Modelar las entidades y reglas centrales de ${subject} en ${stack.sourceDir}`,
-      en ? `- [ ] Implement the first end-to-end flow of ${subject}` : `- [ ] Implementar el primer flujo de extremo a extremo de ${subject}`,
-      en ? '- [ ] Validate inputs and handle errors in the main flow' : '- [ ] Validar entradas y manejar errores del flujo principal',
+      en ? `- [ ] Implement the first end-to-end flow of ${subject} in ${stack.sourceDir}/services/workflow.${codeExt}` : `- [ ] Implementar el primer flujo de extremo a extremo de ${subject} en ${stack.sourceDir}/services/workflow.${codeExt}`,
+      en ? `- [ ] Validate inputs and handle errors of the main flow in ${stack.sourceDir}/services/validation.${codeExt}` : `- [ ] Validar entradas y manejar errores del flujo principal en ${stack.sourceDir}/services/validation.${codeExt}`,
       '',
       `## Epic: ${t.qualityEpic}`,
       en ? `- [ ] Cover the main flow with automated tests in ${stack.testDir}` : `- [ ] Cubrir el flujo principal con pruebas automatizadas en ${stack.testDir}`,

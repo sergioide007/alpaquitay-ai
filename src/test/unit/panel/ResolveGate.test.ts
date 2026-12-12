@@ -245,8 +245,20 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     const task = { id: 'SPEC-001', title: 'Crear la clase Foo', epicTitle: 'Dominio', done: false, status: 'in-progress' };
     await t.panel._startTaskWork(task as never);
     await settle();
+    // Small models get the strict micro-scope instruction in the generation prompt.
+    const genPrompt = String(provider.complete.mock.calls[0]?.[0] ?? '');
+    expect(genPrompt).toContain('at most 3 small exported functions');
+    expect(genPrompt).toContain('maximum 35 lines total');
+    // …and the truncation retry shrinks the target to a 20-30 line module.
+    const retryPrompt = String(provider.complete.mock.calls.at(-1)?.[0] ?? '');
+    expect(retryPrompt).toContain('20-30 lines');
     // The banner state is cleared and nothing is left pending or in-progress.
     expect(t.posts.some(p => p.type === 'chat-done')).toBe(true);
+    // task-work-abort removes the id from the webview workingTasks set, so the
+    // "AI is building… Watch progress" next-step bar disappears.
+    const abort = t.posts.find(p => p.type === 'task-work-abort' && p.taskId === 'SPEC-001');
+    expect(abort).toBeDefined();
+    expect(abort.reason).toContain('truncado');
     expect(t.posts.some(p => p.type === 'task-work-review')).toBe(false);
     expect(t.panel._memory.get('config', 'pending-diff:src/index.js')).toBeUndefined();
     const after = (await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-001');
