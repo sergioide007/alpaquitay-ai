@@ -80,7 +80,7 @@ export function assessPullRequest(base: string, head: string, nameStatus: string
     else if (guard.verdict === 'confirm') { warnings.push(`${file.path}: ${guard.reason}`); }
   }
   for (const file of parsePullRequestPatch(patch)) {
-    const review = reviewDiff(file.path, '', file.content, []);
+    const review = reviewDiff(file.path, '', file.content, [], { strict: false });
     for (const finding of review.findings) {
       const detail = `${file.path}: ${finding.detail}`;
       if (finding.level === 'block') { blockers.push(detail); }

@@ -109,6 +109,18 @@ function heuristicCapabilities(provider: ProviderType, model: string): ResolvedC
 }
 
 /**
+ * Output budget for full-file code generation. Small local models keep the tight cap that stops rambling;
+ * everything else needs room for a whole file. Some endpoints reject a budget above their own ceiling.
+ */
+export function codegenMaxTokens(provider: ProviderType, model: string, small: boolean, configured = 0): number {
+  if (small) { return 2048; }
+  if (provider === 'github-models' || provider === 'workers-ai' || /gpt-4-turbo|gpt-3\.5|claude-3-(opus|sonnet|haiku)/i.test(model)) {
+    return 4096;
+  }
+  return Math.max(configured, 8192);
+}
+
+/**
  * Effective generation capabilities for a model: ModelCatalog's declared metadata wins field-by-field,
  * the family heuristics fill the gaps (and cover custom ids not present in the catalog).
  */

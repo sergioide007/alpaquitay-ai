@@ -57,6 +57,8 @@ import {
 } from '../core/context/SystemArchitecture';
 
 import { generateCode, isSmallModel, deduplicateSpecTasks, normalizeSpecContent, isLikelyTruncated } from '../prompts/codeUtils';
+import { isLocalAIProvider } from '../providers/PrivacyBoundaryProvider';
+import { codegenMaxTokens } from '../providers/modelCapabilities';
 import { HierarchicalMemory } from '../core/HierarchicalMemory';
 import { WebviewMessage, ModelOption, TaskStatus, SkillContext, SpecTask, ProviderType, ArchDiagram, ArchDiagramPatch, ArchNode, ArchEdge, ArchNodeType, AIProvider } from '../core/interfaces';
 import { thoughtStream } from '../core/harness/AgentThoughtStream';
@@ -764,7 +766,7 @@ export class MainPanel {
             const current = exists.exists
               ? (await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string }).content
               : '';
-            const rebasedReview = reviewDiff(rel, current, after, fpSources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
+            const rebasedReview = reviewDiff(rel, current, after, fpSources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm, strict: this._strictReview() });
             this._post({ type: 'chat-chunk', content: reviewMarkdown(rel, rebasedReview) });
             if (!rebasedReview.pass) { blocked++; continue; }
             const newKey = `pending-diff:${rel}`;
@@ -784,7 +786,7 @@ export class MainPanel {
           const v = guardWrite(rel);
           if (v.verdict === 'deny') { this._post({ type: 'chat-chunk', content: `Bloqueado: ${v.reason}` }); blocked++; continue; }
           // Cap.12: review con agente antes de escribir (local, sin LLM).
-          const rev = reviewDiff(rel, before, after, pending.kind === 'document' ? [] : fpSources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
+          const rev = reviewDiff(rel, before, after, pending.kind === 'document' ? [] : fpSources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm, strict: this._strictReview() });
           this._post({ type: 'chat-chunk', content: reviewMarkdown(rel, rev) });
           if (!rev.pass) {
             // One repair pass so a blocked diff is not a dead end: the model rewrites
@@ -1564,6 +1566,17 @@ export class MainPanel {
     return fingerprint.languages.length > 0 || fingerprint.pkgManager !== 'unknown' || (await this._hasCodeFiles());
   }
 
+  /** Heuristic gates block only for local or small models; capable cloud models get warnings. */
+  private _strictReview(): boolean {
+    const p = this.aiManager.getActive();
+    return !p || isLocalAIProvider(p) || isSmallModel(p.modelName);
+  }
+
+  private _codegenTokens(provider: AIProvider): number {
+    const configured = Number(vscode.workspace.getConfiguration('alpaquitay-ai').get('maxTokens', 4096)) || 0;
+    return codegenMaxTokens(provider.type, provider.modelName, isSmallModel(provider.modelName), configured);
+  }
+
   /** True when package.json declares "type": "module" — .js files are ESM then. */
   private async _isNodeEsmProject(): Promise<boolean> {
     try {
@@ -1605,11 +1618,11 @@ export class MainPanel {
     let rev2: ReviewReport | null = null;
     if (provider) {
       try {
-        fixed = await generateCode(provider, prompt, rel, pending.taskTitle ?? 'Fix review findings', language, { maxTokens: 2048 }, provider.modelName);
+        fixed = await generateCode(provider, prompt, rel, pending.taskTitle ?? 'Fix review findings', language, { maxTokens: this._codegenTokens(provider) }, provider.modelName);
       } catch { /* cae al fallback determinista si aplica */ }
     }
     if (fixed && fixed.replace(/\s+/g, '') !== pending.after.replace(/\s+/g, '')) {
-      rev2 = reviewDiff(rel, before, fixed, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
+      rev2 = reviewDiff(rel, before, fixed, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm, strict: this._strictReview() });
       if (rev2.pass) {
         pending.after = fixed;
         if (diffKey !== `pending-diff:${rel}`) { this._memory.delete('config', diffKey); }
@@ -1621,12 +1634,12 @@ export class MainPanel {
     }
     // Deterministic fallback: a supported test file the model cannot fix gets a
     // minimal, self-contained suite instead of a dead-end diff.
-    const isTestDiff = isReviewableTestFile(rel);
+    const isTestDiff = isReviewableTestFile(rel) && this._strictReview();
     const fallbackStack = isTestDiff ? resolveTestFallbackStack(rel, { nodeEsm }) : null;
     if (fallbackStack) {
       const entry = (fallbackStack === 'node' || fallbackStack === 'typescript') ? await this._detectSrcEntry() : '';
       const fallback = testSkeletonFor(rel, entry, fallbackStack);
-      const revFb = reviewDiff(rel, before, fallback, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
+      const revFb = reviewDiff(rel, before, fallback, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm, strict: this._strictReview() });
       if (revFb.pass && !revFb.findings.some(f => f.level === 'block')) {
         pending.after = fallback;
         if (diffKey !== `pending-diff:${rel}`) { this._memory.delete('config', diffKey); }
@@ -1652,7 +1665,7 @@ export class MainPanel {
         thoughtStream.fileChange(pending.taskId ?? `discard:${Date.now()}`, rel, 'discarded', diff.diff, diff.added, diff.removed);
       } catch { /* non-fatal if preview strings are unavailable */ }
       const remainingForTask = pending.taskId ? this._pendingDiffCountForTask(pending.taskId) : 0;
-      const reason = 'el modelo local no generó una prueba válida para este archivo; diff descartado para no bloquear el flujo';
+      const reason = 'el modelo no generó una prueba válida para este archivo; diff descartado para no bloquear el flujo';
       if (pending.taskId && remainingForTask === 0) {
         this._workedTasks?.delete(pending.taskId);
         try {
@@ -1725,7 +1738,7 @@ export class MainPanel {
         `Output ONLY the corrected source code. No fences. No explanations.`;
 
       try {
-        const code = await generateCode(provider, fixPrompt, fp, taskContext, langOf(fp), { maxTokens: 2048 }, modelName);
+        const code = await generateCode(provider, fixPrompt, fp, taskContext, langOf(fp), { maxTokens: this._codegenTokens(provider) }, modelName);
         if (code.length <= 30) { continue; }
         // A repair that changes nothing is not a repair: skip the write and the audit noise.
         if (code.trim() === currentCode.trim()) { continue; }
@@ -1743,7 +1756,7 @@ export class MainPanel {
         };
         if (pathGuard.verdict === 'deny') { reject(pathGuard.reason); continue; }
         if (isLikelyTruncated(code, fp)) { reject('salida truncada (llaves/paréntesis sin cerrar)'); continue; }
-        const repairReview = reviewDiff(relPosix, currentCode, code, [], { nodeEsm: await this._isNodeEsmProject() });
+        const repairReview = reviewDiff(relPosix, currentCode, code, [], { nodeEsm: await this._isNodeEsmProject(), strict: this._strictReview() });
         if (!repairReview.pass) {
           reject(repairReview.findings.filter(f => f.level === 'block').map(f => `${f.rule}: ${f.detail}`).join('; '));
           continue;
@@ -1872,6 +1885,7 @@ export class MainPanel {
         );
         candidates = matches.map(u => nodePath.relative(this.workspaceRoot, u.fsPath).replace(/\\/g, '/'));
       } catch { candidates = []; }
+      candidates = candidates.filter(f => errorOutput.includes(nodePath.basename(f)));
     }
     const fixed = await this._fixBuildErrors(provider, provider.modelName, taskContext || `Task ${taskId}`, candidates, errorOutput);
     if (fixed.length === 0) { return evidence; }
@@ -1942,7 +1956,7 @@ export class MainPanel {
         `Output ONLY the corrected source code. No fences, no explanations.`;
 
       try {
-        const fixed = await generateCode(provider, fixPrompt, filePath, taskContext, language, { maxTokens: 2048 }, modelName);
+        const fixed = await generateCode(provider, fixPrompt, filePath, taskContext, language, { maxTokens: this._codegenTokens(provider) }, modelName);
         if (fixed.length > 30) {
           await writeFile(abs, fixed, 'utf-8');
           await this._formatGeneratedFile(abs);
@@ -2051,7 +2065,8 @@ export class MainPanel {
         nodeZeroDeps = true;   // no manifest yet: greenfield node ⇒ zero deps by construction
       }
     }
-    const stackRule = stackConstraintPrompt(taskStack, { nodeZeroDeps });
+    const lockStack = isSmallModel(provider.modelName);
+    const stackRule = lockStack ? stackConstraintPrompt(taskStack, { nodeZeroDeps }) : '';
     const exportsSection = await this._exportedSymbolsSection().catch(() => '');
 
     try {
@@ -2065,7 +2080,7 @@ export class MainPanel {
       // A task that names its target ("Crear package.json…", "src/index.js", test
       // intent) is planned deterministically — a 1.5B planner once answered
       // "src/index.js" for a package.json task and the manifest never existed.
-      const forcedPaths = deterministicTaskPaths(task.title, taskStack);
+      const forcedPaths = isSmallModel(provider.modelName) ? deterministicTaskPaths(task.title, taskStack) : [];
       if (forcedPaths.length > 0) { filePaths = forcedPaths; }
 
       // Mutating skills are not auto-run here: the inline path below is the single
@@ -2125,7 +2140,7 @@ export class MainPanel {
       filePaths = [...new Set(filePaths.map(p => toWorkspaceRelative(p, this.workspaceRoot)).filter((p): p is string => p !== null))];
       // Language drift guard: a Node project must never get .java/.py files.  Foreign
       // code extensions are rewritten to the active stack's extension in place.
-      if (taskStack) {
+      if (taskStack && lockStack) {
         filePaths = filePaths.map(p => normalizeTaskPathForStack(p, taskStack));
       }
       if (rejectedPaths.length) {
@@ -2193,13 +2208,19 @@ export class MainPanel {
 
         // Existing content goes into the prompt (small models included) so the model
         // edits instead of blindly regenerating — the main cause of destructive rewrites.
+        const contextLimit = smallModel ? 2500 : 120_000;
+        if (before.length > contextLimit) {
+          this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` es demasiado grande para reescribirlo completo con este modelo; se omite para no perder código.` });
+          discardReason = `\`${targetRel}\` excede el contexto seguro del modelo`;
+          continue;
+        }
         const existingSection = before.trim() !== ''
-          ? `\nCurrent content of ${targetRel} (PRESERVE existing functionality; output the COMPLETE updated file, modify as little as possible):\n\`\`\`${ext}\n${before.slice(0, 2500)}${before.length > 2500 ? '\n// … (truncated)' : ''}\n\`\`\`\n`
+          ? `\nCurrent content of ${targetRel} (PRESERVE existing functionality; output the COMPLETE updated file, modify as little as possible):\n\`\`\`${ext}\n${before}\n\`\`\`\n`
           : '';
 
         // Entrypoint files must be a real runnable server, not generic fs helpers —
         // otherwise `npm start` has nothing to boot (farmacia-live-7).
-        const entryHint = /(^|\/)(?:index|main|app|server)\.[mc]?[jt]sx?$/i.test(targetRel) &&
+        const entryHint = smallModel && before.trim() === '' && /(^|\/)(?:index|main|app|server)\.[mc]?[jt]sx?$/i.test(targetRel) &&
           (taskStack === 'node' || taskStack === 'typescript')
           ? ' This is the project entrypoint: expose JSON endpoints for the domain with node:http (GET /health plus the domain GET/POST routes), start the server only when run directly (import.meta.url vs process.argv[1]), and keep it minimal.'
           : '';
@@ -2240,12 +2261,12 @@ export class MainPanel {
           (specStateSection ? `\n\n${specStateSection.trim()}` : '');
 
         try {
-          let content = await generateCode(provider, codePrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
+          let content = await generateCode(provider, codePrompt, targetRel, description, language, { maxTokens: this._codegenTokens(provider) }, activeModelName);
           if (isLikelyTruncated(content, targetRel)) {
             this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` llegó truncado — reintentando pidiendo el archivo completo...` });
             const retryPrompt = `${codePrompt}\n\nWARNING: the previous answer was TRUNCATED mid-file (unbalanced braces, parens or strings). Output the COMPLETE file again — compact but with every block, brace, string and statement properly closed. Do not stop early.` +
               (smallModel ? ' Reduce scope to a minimal module of 20-30 lines with only the basic exports the task requires — shorter is better than truncated.' : '');
-            content = await generateCode(provider, retryPrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
+            content = await generateCode(provider, retryPrompt, targetRel, description, language, { maxTokens: this._codegenTokens(provider) }, activeModelName);
             if (isLikelyTruncated(content, targetRel)) {
               // Small model + NEW file truncated twice: a minimal compilable skeleton
               // keeps the pipeline unblocked (the diff still goes through review).
@@ -2261,7 +2282,7 @@ export class MainPanel {
           }
           // Greenfield Node: whatever the model wrote for package.json, enforce the
           // ESM golden path so _isNodeEsmProject() is true from SPEC-001.
-          if (/^package\.json$/i.test(targetRel) && nodeZeroDeps) {
+          if (/^package\.json$/i.test(targetRel) && nodeZeroDeps && smallModel && taskStack === 'node') {
             const normalizedPkg = normalizePackageJsonForNodeEsm(content);
             if (normalizedPkg) {
               content = normalizedPkg;
@@ -2282,7 +2303,7 @@ export class MainPanel {
             content = await generateCode(
               provider,
               `${codePrompt}\n\nThe file already exists with EXACTLY this content. Add the NEW functionality required by the task — do not repeat the existing code unchanged.`,
-              targetRel, description, language, { maxTokens: 2048 }, activeModelName
+              targetRel, description, language, { maxTokens: this._codegenTokens(provider) }, activeModelName
             );
             if (isLikelyTruncated(content, targetRel)) {
               this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` llegó truncado en el reintento — diff descartado.` });
@@ -2709,6 +2730,7 @@ export class MainPanel {
       if (!check.ok) {
         phase('fallback', 'Generando un spec base desde la evidencia del workspace');
         content = deduplicateSpecTasks(buildFallbackSpec(context, specFp, kind, layout));
+        if (!small) { content = content.replace(/ \((?:max|máximo) 35 (?:lines|líneas)\)/g, ''); }
         check = validateSpec(content);
         source = 'harness';
         phaseDone('fallback', check.ok);
