@@ -26,7 +26,7 @@ import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform
 import { onboard } from '../core/platform/Onboard';
 import { IdeaInbox } from '../core/reception/IdeaInbox';
 import { unifiedDiff, diffMarkdown } from '../core/harness/FileDiff';
-import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, skeletonCodeFor, normalizePackageJsonForNodeEsm, type TaskStackKey, type ReviewReport } from '../core/harness/AgentReview';
+import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isTestFilePath, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, skeletonCodeFor, testSkeletonFor, normalizePackageJsonForNodeEsm, type TaskStackKey, type ReviewReport } from '../core/harness/AgentReview';
 import { guardWrite } from '../core/harness/PolicyGuard';
 import { logDecision } from '../core/harness/DecisionLog';
 import { DocsController } from '../documents/DocsController';
@@ -1588,26 +1588,56 @@ export class MainPanel {
   ): Promise<boolean> {
     const provider = this.aiManager.getActive();
     const blockMsgs = rev.findings.filter(f => f.level === 'block').map(f => f.detail).join('; ');
-    if (!provider || !blockMsgs) { return false; }
+    if (!blockMsgs) { return false; }
     const language = (({
       ts: 'TypeScript', tsx: 'TSX', js: 'JavaScript', jsx: 'JSX',
       java: 'Java', py: 'Python', go: 'Go', rs: 'Rust', kt: 'Kotlin', cs: 'C#'
     } as Record<string, string>)[rel.split('.').pop()?.toLowerCase() ?? ''] ?? 'code');
     const prompt = `Fix this review error in ${rel}: ${blockMsgs}. Rewrite the complete file using pure ES Modules (import/export), no require() or __dirname.\n\nCurrent file content:\n\`\`\`\n${pending.after}\n\`\`\``;
     let fixed = '';
-    try {
-      fixed = await generateCode(provider, prompt, rel, pending.taskTitle ?? 'Fix review findings', language, { maxTokens: 2048 }, provider.modelName);
-    } catch { return false; }
-    if (!fixed || fixed.replace(/\s+/g, '') === pending.after.replace(/\s+/g, '')) { return false; }
-    const rev2 = reviewDiff(rel, before, fixed, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
-    if (!rev2.pass) {
-      this._post({ type: 'chat-chunk', content: `(!) La auto-reparación de \`${rel}\` sigue sin pasar la revisión; el diff original se conserva.` });
-      return false;
+    let rev2: ReviewReport | null = null;
+    if (provider) {
+      try {
+        fixed = await generateCode(provider, prompt, rel, pending.taskTitle ?? 'Fix review findings', language, { maxTokens: 2048 }, provider.modelName);
+      } catch { /* cae al fallback determinista si aplica */ }
     }
-    pending.after = fixed;
-    this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
-    this._post({ type: 'chat-chunk', content: `Auto-reparación aplicada a \`${rel}\`: el diff pendiente ya pasa la revisión. Vuelve a pulsar "Revisar y aplicar" para escribirlo.` });
-    return true;
+    if (fixed && fixed.replace(/\s+/g, '') !== pending.after.replace(/\s+/g, '')) {
+      rev2 = reviewDiff(rel, before, fixed, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
+      if (rev2.pass) {
+        pending.after = fixed;
+        this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
+        this._post({ type: 'chat-chunk', content: `Auto-reparación aplicada a \`${rel}\`: el diff pendiente ya pasa la revisión. Vuelve a pulsar "Revisar y aplicar" para escribirlo.` });
+        return true;
+      }
+    }
+    // Deterministic fallback: a *.test.* file the model cannot fix gets a real
+    // node:test suite instead of a dead-end diff (farmacia-live-9).
+    if (nodeEsm && isTestFilePath(rel) && /\.(?:test|spec)\.[mc]?[jt]sx?$/i.test(rel)) {
+      const entry = await this._detectSrcEntry();
+      const fallback = testSkeletonFor(rel, entry);
+      const revFb = reviewDiff(rel, before, fallback, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
+      if (revFb.pass && revFb.findings.every(f => f.level === 'ok')) {
+        pending.after = fallback;
+        this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
+        this._post({ type: 'chat-chunk', content: `Auto-reparación determinista aplicada a \`${rel}\`: se generó una suite \`node:test\` mínima que importa \`${entry}\`. Vuelve a pulsar "Revisar y aplicar" para escribirla.` });
+        return true;
+      }
+    }
+    if (rev2 && !rev2.pass) {
+      this._post({ type: 'chat-chunk', content: `(!) La auto-reparación de \`${rel}\` sigue sin pasar la revisión; el diff original se conserva.` });
+    }
+    return false;
+  }
+
+  /** First runnable src entrypoint for the deterministic test fallback. */
+  private async _detectSrcEntry(): Promise<string> {
+    for (const name of ['index.js', 'app.js', 'server.js', 'main.js']) {
+      try {
+        const r = await this.mcpManager.executeTool('filesystem', 'file_exists', { path: `src/${name}` }) as { exists: boolean };
+        if (r.exists) { return `src/${name}`; }
+      } catch { /* sigue con el siguiente candidato */ }
+    }
+    return 'src/index.js';
   }
 
   private async _fixBuildErrors(

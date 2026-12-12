@@ -460,6 +460,32 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(chat(t.posts)).toContain('sigue sin pasar la revisión');
   });
 
+  it('cae al fallback node:test cuando el modelo no repara un test inválido', async () => {
+    const t = await build(() => ok, 'none');
+    fs.writeFileSync(path.join(t.root, 'src/index.js'), "export function handleRequest(m, u) { return { ok: true, items: [] }; }\n");
+    const rel = 'tests/app.test.js';
+    const bad = "function main() { console.log('app'); }\nmain();\n";
+    const pending = { taskId: 'SPEC-008', taskTitle: 'Escribir tests unitarios', before: '', after: bad };
+    const rev = reviewDiff(rel, '', bad, ['src'], { nodeEsm: true });
+    expect(rev.pass).toBe(false);
+    // El modelo devuelve el mismo código inválido → rev2 nunca corre, cae al fallback.
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      complete: jest.fn().mockResolvedValue(bad),
+    };
+    Object.assign(t.panel, { aiManager: { getActive: () => provider } });
+    const repaired = await t.panel._repairBlockedDiff(rel, pending, '', rev, ['src'], true);
+    expect(repaired).toBe(true);
+    const stored = JSON.parse(t.panel._memory.get('config', `pending-diff:${rel}`).value);
+    expect(stored.after).toContain("import test from 'node:test'");
+    expect(stored.after).toContain("import assert from 'node:assert/strict'");
+    expect(stored.after).toContain("from '../src/index.js'");
+    expect(stored.after).toContain('/health');
+    expect(stored.after).toContain('/api/catalog');
+    expect(stored.after).not.toContain('console.log');
+    expect(chat(t.posts)).toContain('Auto-reparación determinista');
+  });
+
   it('reports an unknown task instead of failing silently', async () => {
     const t = await build(() => ok);
     await t.panel._handleResolveGate('SPEC-099');

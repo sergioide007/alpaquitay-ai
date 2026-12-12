@@ -257,6 +257,18 @@ export function skeletonCodeFor(title: string, relPath: string, stack: TaskStack
   }
 }
 
+/**
+ * Deterministic node:test fallback for *.test.* files when the model cannot
+ * produce a valid test (farmacia-live-9).  Imports `handleRequest` from the
+ * detected src entrypoint and exercises /health + /api/catalog.
+ */
+export function testSkeletonFor(testRelPath: string, srcEntry = 'src/index.js'): string {
+  const dirs = testRelPath.replace(/\\/g, '/').split('/').slice(0, -1);
+  const prefix = dirs.map(() => '..').join('/');
+  const srcImport = `${prefix ? prefix + '/' : ''}${srcEntry}`;
+  return `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { handleRequest } from '${srcImport}';\n\ntest('GET /health responde ok', () => {\n  const res = handleRequest('GET', '/health');\n  assert.ok(res);\n  assert.equal(res.ok, true);\n});\n\ntest('GET /api/catalog devuelve items', () => {\n  const res = handleRequest('GET', '/api/catalog');\n  assert.ok(res);\n  assert.ok(Array.isArray(res.items));\n});\n`;
+}
+
 // ── ESM/CJS consistency, exports and real tests ───────────────────────────────
 // A Node ESM project ("type": "module") crashes on require()/__dirname, a src/
 // module without exports is unreachable, and a *.test.* file without test()

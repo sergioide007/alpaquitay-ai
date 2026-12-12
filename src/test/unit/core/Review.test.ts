@@ -1,4 +1,4 @@
-import { reviewDiff, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isStandardProjectPath, detectTaskStack, deterministicTaskPaths, normalizeTaskPathForStack, stackConstraintPrompt, skeletonCodeFor, normalizePackageJsonForNodeEsm } from '../../../core/harness/AgentReview';
+import { reviewDiff, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isStandardProjectPath, detectTaskStack, deterministicTaskPaths, normalizeTaskPathForStack, stackConstraintPrompt, skeletonCodeFor, testSkeletonFor, normalizePackageJsonForNodeEsm } from '../../../core/harness/AgentReview';
 import { isLikelyTruncated } from '../../../prompts/codeUtils';
 describe('Review con agentes + techo real', () => {
   it('bloquea secreto en contenido', () => {
@@ -197,6 +197,22 @@ describe('skeleton fallback y constraint zero-deps', () => {
     expect(skeletonCodeFor('Crear servicio de pagos', 'src/app.py', null)).toContain('def ');
     expect(skeletonCodeFor('Crear servicio de pagos', 'Main.java', null)).toContain('class ');
     expect(skeletonCodeFor('Crear servicio de pagos', 'main.go', null)).toContain('func ');
+  });
+
+  it('testSkeletonFor genera una suite node:test válida que pasa reviewDiff', () => {
+    const code = testSkeletonFor('tests/app.test.js', 'src/index.js');
+    expect(code).toContain("import test from 'node:test'");
+    expect(code).toContain("import assert from 'node:assert/strict'");
+    expect(code).toContain("from '../src/index.js'");
+    expect(code).toContain('/health');
+    expect(code).toContain('/api/catalog');
+    expect(code).not.toContain('console.log');
+    expect(code.split('\n').length).toBeLessThanOrEqual(25);
+    const rev = reviewDiff('tests/app.test.js', '', code, ['src'], { nodeEsm: true });
+    expect(rev.pass).toBe(true);
+    expect(rev.findings.every(f => f.level === 'ok')).toBe(true);
+    // subdirectorios ajustan el prefio relativo
+    expect(testSkeletonFor('tests/unit/app.test.js', 'src/index.js')).toContain("from '../../src/index.js'");
   });
 
   it('stackConstraintPrompt prohíbe require() y paquetes externos sin deps', () => {
