@@ -43,6 +43,7 @@ import { verifyPullRequestDiff, pullRequestVerificationMarkdown } from '../core/
 import { specPathHints, sourceRule } from '../core/context/PathHints';
 import {
   workspaceKind, sanitizeSpec, validateSpec, buildFallbackSpec, carryOverProgress, stampSpec, specVersionOf,
+  greenfieldStackPlan, greenfieldSubject, templateTaskTitles,
 } from '../core/spec/SpecPipeline';
 import type { WorkspaceKind, SpecCheck, SourceLayout } from '../core/spec/SpecPipeline';
 import { countSpecHistory, snapshotSpec } from '../core/spec/SpecHistory';
@@ -2026,21 +2027,31 @@ export class MainPanel {
   // Canonical format template injected into every spec-generation prompt so the model
   // knows exactly what structure is required and doesn't invent RNF_XX / #### styles.
   // Paths are stack-aware examples, never a reason to scaffold a different project.
-  private _specFormatTemplate(fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null): string {
+  private _specFormatTemplate(fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null, request = ''): string {
     const h = specPathHints(fp);
     // The real package root beats the generic example: a small model copies the example verbatim.
     const domainPath = layout ? `${layout.mainRoot}/domain` : h.component;
     const infraPath = layout ? `${layout.mainRoot}/infrastructure` : h.endpoint;
     const testPath = layout?.testRoot ?? h.test;
     if (kind === 'greenfield') {
-      // Empty workspace: the first epic is the project base, so a new project is a valid answer.
+      // Empty workspace: the first epic is the project base. The template names the requested
+      // domain and a concrete stack+manifest, so even a verbatim copy lands a usable spec —
+      // and validateSpec rejects it anyway when the model adds nothing of its own.
+      const plan = greenfieldStackPlan(request);
+      const domain = greenfieldSubject(request);
+      const scaffold = plan.scaffold.length ? ` y la estructura base (${plan.scaffold.join(', ')})` : '';
       return (
-        `## Epic: Base del proyecto\n` +
-        `- [ ] Crear la estructura inicial del proyecto y su configuración de build\n` +
-        `- [ ] Implementar el modelo principal de la solicitud\n\n` +
-        `## Epic: Funcionalidad principal\n` +
-        `- [ ] Implementar el primer flujo completo de la solicitud\n` +
-        `- [ ] Cubrir el flujo con una prueba automatizada\n`
+        `## Epic: Base del proyecto — ${domain}\n` +
+        `- [ ] Crear ${plan.manifest} con comandos "build" (\`${plan.build}\`) y "test" (\`${plan.test}\`) ejecutables${scaffold}\n` +
+        `- [ ] Crear la estructura ${plan.label} en ${plan.sourceDir}/\n` +
+        `- [ ] Redactar el README con el objetivo, el stack y cómo ejecutar build y tests\n\n` +
+        `## Epic: Funcionalidad principal — ${domain}\n` +
+        `- [ ] Modelar las entidades y reglas de ${domain} en ${plan.sourceDir}\n` +
+        `- [ ] Implementar el primer flujo completo de ${domain}\n` +
+        `- [ ] Validar entradas y manejar errores del flujo principal\n\n` +
+        `## Epic: Calidad y entrega\n` +
+        `- [ ] Cubrir el flujo principal con pruebas automatizadas en ${plan.testDir}\n` +
+        `- [ ] Ejecutar build y tests, corregir lo que falle y documentar el uso local\n`
       );
     }
     return (
@@ -2054,15 +2065,18 @@ export class MainPanel {
   }
 
   /** Compact, factual context that keeps even a small local model grounded. */
-  private _specWorkspaceContext(fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null): string {
+  private _specWorkspaceContext(fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null, request = ''): string {
     if (!fp) {
       return 'No se pudo leer el workspace. No inventes un stack ni inicialices un proyecto nuevo; limita el spec a la solicitud del usuario.';
     }
     if (kind === 'greenfield') {
+      const plan = greenfieldStackPlan(request);
       return [
         'WORKSPACE NUEVO — no hay código fuente ni manifiestos de build detectados.',
+        `- Stack objetivo: ${plan.label}. La primera tarea crea ${plan.manifest} con "build" → \`${plan.build}\` y "test" → \`${plan.test}\` (ejecutables sin dependencias externas pesadas).`,
         '- Es válido proponer la estructura inicial del proyecto y elegir un stack coherente con la solicitud.',
-        '- Si la solicitud nombra un lenguaje o framework, úsalo; si no, elige uno habitual y sencillo.'
+        '- Si la solicitud nombra un lenguaje o framework, úsalo; si no, elige el stack objetivo y dilo en la primera tarea.',
+        '- Todas las tareas deben nombrar el dominio concreto de la solicitud; nada de títulos genéricos.'
       ].join('\n');
     }
     const languages = fp.languages.map(language => `${language.name} (${language.pct}%)`).join(', ') || 'sin archivos fuente detectados';
@@ -2103,9 +2117,9 @@ export class MainPanel {
 
   private _buildSpecPrompt(context: string, small: boolean, fp: WorkspaceFingerprint | null = null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null): string {
     const ctxSlice = context.slice(0, 1000);
-    const template = this._specFormatTemplate(fp, kind, layout);
+    const template = this._specFormatTemplate(fp, kind, layout, context);
     const rule = sourceRule(fp);
-    const workspace = this._specWorkspaceContext(fp, kind, layout);
+    const workspace = this._specWorkspaceContext(fp, kind, layout, context);
     const scope = this._specScopeRule(context, kind);
     if (small) {
       return context
@@ -2148,8 +2162,8 @@ export class MainPanel {
   private _buildSpecRetryPrompt(context: string, fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), problems: string[] = [], layout: SourceLayout | null = null): string {
     const why = problems.length ? `Motivo: ${problems.join('; ')}.\n` : '';
     return `El borrador anterior no es un spec válido. ${why}Regenera el spec.md desde cero para: ${context.slice(0, 1000) || 'la solicitud actual'}\n\n` +
-      `CONTEXTO VERIFICADO DEL WORKSPACE:\n${this._specWorkspaceContext(fp, kind, layout)}\n\n` +
-      `FORMATO OBLIGATORIO:\n${this._specFormatTemplate(fp, kind, layout)}\n` +
+      `CONTEXTO VERIFICADO DEL WORKSPACE:\n${this._specWorkspaceContext(fp, kind, layout, context)}\n\n` +
+      `FORMATO OBLIGATORIO:\n${this._specFormatTemplate(fp, kind, layout, context)}\n` +
       `Reglas:\n` +
       `- ${this._specScopeRule(context, kind)}\n` +
       `- ${sourceRule(fp)}\n` +
@@ -2201,10 +2215,11 @@ export class MainPanel {
     };
     // normalizeSpecContent -> sanitizeSpec -> deduplicateSpecTasks -> contract check.
     let leakTokens: string[] = [];
+    let templateTitles: string[] = [];
     const refine = (raw: string): { markdown: string; check: SpecCheck } => {
       const normalized = normalizeSpecContent(raw);
       const markdown = deduplicateSpecTasks(sanitizeSpec(normalized));
-      const check = validateSpec(markdown, leakTokens);
+      const check = validateSpec(markdown, leakTokens, templateTitles);
       // Sanitising strips copied template text, which would hide the real cause from the repair prompt.
       const copied = validateSpec(normalized, leakTokens).problems.find(problem => /plantillas|ejemplo del prompt/.test(problem));
       return { markdown, check: check.ok || !copied ? check : { ...check, problems: [...new Set([copied, ...check.problems])] } };
@@ -2223,6 +2238,8 @@ export class MainPanel {
       leakTokens = [hints.component, hints.endpoint, hints.validator, hints.test]
         .map(hint => /Feature/.test(hint) ? (hint.split('/').pop() ?? hint) : hint)   // Java: "Feature.java"; others: the full example path
         .filter(token => token.length > 3 && !requestLower.includes(token.toLowerCase()));
+      // Task titles of the exact template injected into the prompt: a verbatim copy is rejected.
+      templateTitles = templateTaskTitles(this._specFormatTemplate(specFp, kind, layout, context));
       phaseDone('ground', true);
 
       // 2. Draft.

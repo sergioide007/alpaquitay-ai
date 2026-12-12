@@ -1,5 +1,6 @@
 import {
   workspaceKind, sanitizeSpec, validateSpec, buildFallbackSpec, carryOverProgress, stampSpec, specVersionOf, MIN_SPEC_TASKS,
+  detectGreenfieldStack, greenfieldStackPlan, greenfieldSubject, templateTaskTitles,
 } from '../../../core/spec/SpecPipeline';
 import { countSpecHistory, snapshotSpec } from '../../../core/spec/SpecHistory';
 import type { WorkspaceFingerprint } from '../../../core/context/WorkspaceFingerprinter';
@@ -81,6 +82,45 @@ describe('validateSpec: what a small model copies from the prompt', () => {
     const md = '## Epic: Dominio\n- [ ] Crear Feature.java\n- [ ] b\n- [ ] c\n';
     expect(validateSpec(md, []).ok).toBe(true);
   });
+  it('rejects a spec that copies the injected format template verbatim (the qwen2.5-coder case)', () => {
+    const template = '## Epic: Base del proyecto — farmacia\n- [ ] Crear package.json con comandos "build" (`tsc`) y "test" (`node --test`) ejecutables\n- [ ] Crear la estructura Node.js + TypeScript en src/\n- [ ] Redactar el README\n\n## Epic: Funcionalidad principal — farmacia\n- [ ] Modelar las entidades de farmacia en src\n- [ ] Implementar el primer flujo completo de farmacia\n- [ ] Validar entradas del flujo principal\n';
+    const titles = templateTaskTitles(template);
+    expect(titles.length).toBe(6);
+    const copied = validateSpec(template, [], titles);
+    expect(copied.ok).toBe(false);
+    expect(copied.problems.join(' ')).toMatch(/plantillas/);
+    // One coincidental generic line among real tasks does not sink the spec.
+    const mixed = '## Epic: Pagos\n- [ ] Integrar pasarela de pago para farmacia\n- [ ] Modelar medicamentos y recetas de farmacia en src\n- [ ] Implementar el primer flujo completo de farmacia\n- [ ] Agregar FarmaciaController\n';
+    expect(validateSpec(mixed, [], titles).ok).toBe(true);
+  });
+});
+
+describe('greenfield stack plan', () => {
+  it('detects the stack named in the request and defaults to Node.js + TypeScript', () => {
+    expect(detectGreenfieldStack('sistema de farmacia online con pagos y delivery')).toBe('node');
+    expect(detectGreenfieldStack('API en python con fastapi')).toBe('python');
+    expect(detectGreenfieldStack('microservicio java con spring boot')).toBe('java');
+    expect(detectGreenfieldStack('worker en golang para colas')).toBe('go');
+    expect(detectGreenfieldStack('app c# con entity framework')).toBe('dotnet');
+    expect(detectGreenfieldStack('cli en rust')).toBe('rust');
+  });
+  it('every plan names a real manifest and runnable build/test commands', () => {
+    for (const id of ['node', 'python', 'java', 'go', 'dotnet', 'rust'] as const) {
+      const plan = greenfieldStackPlan(id === 'node' ? 'tienda' : `proyecto en ${id}`);
+      expect(plan.manifest.length).toBeGreaterThan(0);
+      expect(plan.build.length).toBeGreaterThan(0);
+      expect(plan.test.length).toBeGreaterThan(0);
+      expect(plan.sourceDir.length).toBeGreaterThan(0);
+    }
+    expect(greenfieldStackPlan('web app').manifest).toBe('package.json');
+    expect(greenfieldStackPlan('web app').build).toBe('tsc');
+    expect(greenfieldStackPlan('web app').test).toBe('node --test');
+    expect(greenfieldStackPlan('api python').manifest).toContain('pyproject.toml');
+    expect(greenfieldStackPlan('api python').test).toBe('pytest');
+  });
+  it('greenfieldSubject keeps the requested domain in the request language', () => {
+    expect(greenfieldSubject('Sistema de farmacia online con pagos y delivery')).toContain('farmacia');
+  });
 });
 
 describe('buildFallbackSpec', () => {
@@ -110,6 +150,18 @@ describe('buildFallbackSpec', () => {
     expect(validateSpec(md).ok).toBe(true);
     expect(md).toContain('Base del proyecto');
     expect(md).toContain('tienda online de libros con pagos');
+  });
+  it('greenfield fallback fixes the stack and a real manifest in the first epic', () => {
+    const md = buildFallbackSpec('Sistema de farmacia online con pagos y delivery', empty, 'greenfield');
+    expect(validateSpec(md).ok).toBe(true);
+    expect(md).toContain('package.json');
+    expect(md).toContain('`tsc`');
+    expect(md).toContain('`node --test`');
+    expect(md).toContain('farmacia');
+    const py = buildFallbackSpec('API de reservas en python con fastapi', empty, 'greenfield');
+    expect(py).toContain('pyproject.toml');
+    expect(py).toContain('`pytest`');
+    expect(validateSpec(py).ok).toBe(true);
   });
   it('works without any request and in English', () => {
     expect(validateSpec(buildFallbackSpec('', maven, 'existing')).ok).toBe(true);
