@@ -197,6 +197,30 @@ export function skeletonDomain(title: string): string {
   return pick.charAt(0).toUpperCase() + pick.slice(1);
 }
 
+/**
+ * Greenfield Node package.json must be ESM-runnable from SPEC-001: "type": "module",
+ * "main" and the start/build/test scripts.  Merges into whatever the model wrote —
+ * extra scripts/deps are preserved, the golden-path keys are enforced.
+ * Returns null when the content is not parseable JSON (caller keeps original).
+ */
+export function normalizePackageJsonForNodeEsm(content: string): string | null {
+  const cleaned = content.replace(/^```(?:json)?\s*/m, '').replace(/```\s*$/m, '').trim();
+  let pkg: Record<string, unknown>;
+  try { pkg = JSON.parse(cleaned) as Record<string, unknown>; }
+  catch { return null; }
+  if (typeof pkg !== 'object' || pkg === null || Array.isArray(pkg)) { return null; }
+  pkg.type = 'module';
+  if (typeof pkg.main !== 'string' || !pkg.main) { pkg.main = 'src/index.js'; }
+  const scripts = (pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {}) as Record<string, string>;
+  pkg.scripts = {
+    ...scripts,
+    start: 'node src/index.js',
+    build: 'node --check src/index.js',
+    test: 'node --test',
+  };
+  return JSON.stringify(pkg, null, 2) + '\n';
+}
+
 const EXT_TO_STACK: Record<string, TaskStackKey> = {
   js: 'node', mjs: 'node', cjs: 'node', jsx: 'node', ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
   py: 'python', pyi: 'python', java: 'java', go: 'go', cs: 'dotnet', rs: 'rust', php: 'php',
@@ -208,6 +232,11 @@ export function skeletonCodeFor(title: string, relPath: string, stack: TaskStack
   const key = stack ?? EXT_TO_STACK[ext] ?? 'node';
   const d = skeletonDomain(title);
   const dl = d.toLowerCase();
+  // Entrypoints get a real node:http server so `npm start` boots even when the
+  // small model truncated SPEC-002 twice (farmacia-live-8).
+  if ((key === 'node' || key === 'typescript') && /(^|\/)(?:index|main|app|server)\.[mc]?[jt]sx?$/i.test(relPath.replace(/\\/g, '/'))) {
+    return `import { createServer } from 'node:http';\n\nconst DOMAIN = '${d}';\n\nexport function handleRequest(method, url) {\n  if (method === 'GET' && url === '/health') { return { ok: true, domain: DOMAIN }; }\n  if (method === 'GET' && url === '/api/catalog') { return { domain: DOMAIN, items: [] }; }\n  if (method === 'POST' && url === '/api/orders') { return { domain: DOMAIN, id: 'ord-1', total: 0 }; }\n  return null;\n}\n\nconst isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\\\/g, '/'));\nif (isMain) {\n  createServer((req, res) => {\n    const out = handleRequest(req.method, (req.url ?? '/').split('?')[0]);\n    res.writeHead(out ? 200 : 404, { 'content-type': 'application/json' });\n    res.end(JSON.stringify(out ?? { error: 'not found' }));\n  }).listen(process.env.PORT || 3000);\n}\n`;
+  }
   switch (key) {
     case 'typescript':
       return `export function create${d}(input: unknown): Record<string, unknown> {\n  return { ...(input as object ?? {}) };\n}\n\nexport function validate${d}(input: unknown): boolean {\n  return input != null;\n}\n\nexport function list${d}s(): unknown[] {\n  return [];\n}\n`;

@@ -9,6 +9,7 @@ import { FilesystemMCP } from '../../../mcp/FilesystemMCP';
 import { WorkspaceFingerprinter } from '../../../core/context/WorkspaceFingerprinter';
 import { HierarchicalMemory } from '../../../core/HierarchicalMemory';
 import { isLikelyTruncated } from '../../../prompts/codeUtils';
+import { reviewDiff } from '../../../core/harness/AgentReview';
 
 const POM = '<project><dependencies><dependency><groupId>org.springframework.boot</groupId></dependency></dependencies></project>';
 const PKG = JSON.stringify({ name: 'farmacia', scripts: { build: 'node --check index.js', test: 'node --test' } });
@@ -416,6 +417,47 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(pending.after).toContain('export function');
     expect(pending.after).toContain('Farmacia');
     expect(isLikelyTruncated(pending.after, 'src/index.js')).toBe(false);
+  });
+
+  it('auto-repara un diff bloqueado por esm/cjs con un pase del modelo', async () => {
+    const t = await build(() => ok);
+    const rel = 'src/services/workflow.js';
+    const bad = "const { v4 } = require('uuid');\nexport function procesar() { return v4(); }\n";
+    const pending = { taskId: 'SPEC-003', taskTitle: 'Crear workflow de pedidos', before: '', after: bad };
+    const rev = reviewDiff(rel, '', bad, ['src'], { nodeEsm: true });
+    expect(rev.pass).toBe(false);
+    expect(rev.findings.some(f => f.rule === 'esm/cjs')).toBe(true);
+    const fixed = "import { randomUUID } from 'node:crypto';\nexport function procesar() { return randomUUID(); }\n";
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      complete: jest.fn().mockResolvedValue(fixed),
+    };
+    Object.assign(t.panel, { aiManager: { getActive: () => provider } });
+    const repaired = await t.panel._repairBlockedDiff(rel, pending, '', rev, ['src'], true);
+    expect(repaired).toBe(true);
+    expect(provider.complete).toHaveBeenCalledTimes(1);
+    const stored = JSON.parse(t.panel._memory.get('config', `pending-diff:${rel}`).value);
+    expect(stored.after).toContain('node:crypto');
+    expect(stored.after).not.toContain('require(');
+    expect(chat(t.posts)).toContain('Auto-reparación aplicada');
+  });
+
+  it('no repara si el modelo sigue devolviendo código bloqueado', async () => {
+    const t = await build(() => ok);
+    const rel = 'src/services/workflow.js';
+    const bad = "const x = require('uuid');\nexport function a() { return x; }\n";
+    const pending = { taskId: 'SPEC-003', taskTitle: 'Crear workflow', before: '', after: bad };
+    const rev = reviewDiff(rel, '', bad, ['src'], { nodeEsm: true });
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      complete: jest.fn().mockResolvedValue("const y = require('uuid');\nexport function b() { return y; }\n"),
+    };
+    Object.assign(t.panel, { aiManager: { getActive: () => provider } });
+    const repaired = await t.panel._repairBlockedDiff(rel, pending, '', rev, ['src'], true);
+    expect(repaired).toBe(false);
+    // el diff original NO se tocó en memoria
+    expect(t.panel._memory.get('config', `pending-diff:${rel}`)).toBeUndefined();
+    expect(chat(t.posts)).toContain('sigue sin pasar la revisión');
   });
 
   it('reports an unknown task instead of failing silently', async () => {

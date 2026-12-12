@@ -26,7 +26,7 @@ import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform
 import { onboard } from '../core/platform/Onboard';
 import { IdeaInbox } from '../core/reception/IdeaInbox';
 import { unifiedDiff, diffMarkdown } from '../core/harness/FileDiff';
-import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, skeletonCodeFor, type TaskStackKey } from '../core/harness/AgentReview';
+import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, skeletonCodeFor, normalizePackageJsonForNodeEsm, type TaskStackKey, type ReviewReport } from '../core/harness/AgentReview';
 import { guardWrite } from '../core/harness/PolicyGuard';
 import { logDecision } from '../core/harness/DecisionLog';
 import { DocsController } from '../documents/DocsController';
@@ -785,7 +785,14 @@ export class MainPanel {
           // Cap.12: review con agente antes de escribir (local, sin LLM).
           const rev = reviewDiff(rel, before, after, pending.kind === 'document' ? [] : fpSources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
           this._post({ type: 'chat-chunk', content: reviewMarkdown(rel, rev) });
-          if (!rev.pass) { blocked++; logDecision(this.mcpManager, `review-blocked:${rel}`, { route: 'code', lane: 'build', confidence: 1, reasons: rev.findings.map(f => f.detail), needsConfirm: false, chip: '⛔ review' }, {}).catch(() => { }); continue; }
+          if (!rev.pass) {
+            // One repair pass so a blocked diff is not a dead end: the model rewrites
+            // the file against the exact blocking message and we re-review it.
+            await this._repairBlockedDiff(rel, pending, before, rev, fpSources, nodeEsm);
+            blocked++;
+            logDecision(this.mcpManager, `review-blocked:${rel}`, { route: 'code', lane: 'build', confidence: 1, reasons: rev.findings.map(f => f.detail), needsConfirm: false, chip: '⛔ review' }, {}).catch(() => { });
+            continue;
+          }
           const exists = await this.mcpManager.executeTool('filesystem', 'file_exists', { path: rel }) as { exists: boolean };
           if (exists.exists) {
             const current = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string };
@@ -1565,6 +1572,44 @@ export class MainPanel {
     } catch { return false; }
   }
 
+  /**
+   * One model pass to fix a review-blocked pending diff (esm/cjs, test-quality…).
+   * The model gets the exact blocking message plus the current content; the
+   * rewritten file is re-reviewed and only stored back when it passes, so the
+   * next "Revisar y aplicar" click is not a dead end.
+   */
+  private async _repairBlockedDiff(
+    rel: string,
+    pending: PendingChange,
+    before: string,
+    rev: ReviewReport,
+    sources: string[],
+    nodeEsm: boolean,
+  ): Promise<boolean> {
+    const provider = this.aiManager.getActive();
+    const blockMsgs = rev.findings.filter(f => f.level === 'block').map(f => f.detail).join('; ');
+    if (!provider || !blockMsgs) { return false; }
+    const language = (({
+      ts: 'TypeScript', tsx: 'TSX', js: 'JavaScript', jsx: 'JSX',
+      java: 'Java', py: 'Python', go: 'Go', rs: 'Rust', kt: 'Kotlin', cs: 'C#'
+    } as Record<string, string>)[rel.split('.').pop()?.toLowerCase() ?? ''] ?? 'code');
+    const prompt = `Fix this review error in ${rel}: ${blockMsgs}. Rewrite the complete file using pure ES Modules (import/export), no require() or __dirname.\n\nCurrent file content:\n\`\`\`\n${pending.after}\n\`\`\``;
+    let fixed = '';
+    try {
+      fixed = await generateCode(provider, prompt, rel, pending.taskTitle ?? 'Fix review findings', language, { maxTokens: 2048 }, provider.modelName);
+    } catch { return false; }
+    if (!fixed || fixed.replace(/\s+/g, '') === pending.after.replace(/\s+/g, '')) { return false; }
+    const rev2 = reviewDiff(rel, before, fixed, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
+    if (!rev2.pass) {
+      this._post({ type: 'chat-chunk', content: `(!) La auto-reparación de \`${rel}\` sigue sin pasar la revisión; el diff original se conserva.` });
+      return false;
+    }
+    pending.after = fixed;
+    this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
+    this._post({ type: 'chat-chunk', content: `Auto-reparación aplicada a \`${rel}\`: el diff pendiente ya pasa la revisión. Vuelve a pulsar "Revisar y aplicar" para escribirlo.` });
+    return true;
+  }
+
   private async _fixBuildErrors(
     provider: AIProvider,
     modelName: string,
@@ -2130,6 +2175,15 @@ export class MainPanel {
                 discardReason = `\`${targetRel}\` llegó truncado dos veces`;
                 continue;
               }
+            }
+          }
+          // Greenfield Node: whatever the model wrote for package.json, enforce the
+          // ESM golden path so _isNodeEsmProject() is true from SPEC-001.
+          if (/^package\.json$/i.test(targetRel) && nodeZeroDeps) {
+            const normalizedPkg = normalizePackageJsonForNodeEsm(content);
+            if (normalizedPkg) {
+              content = normalizedPkg;
+              this._post({ type: 'chat-chunk', content: `\n  package.json normalizado: "type": "module" + scripts start/build/test.` });
             }
           }
           // A +0/-0 diff is noise: the model echoed the file back.  Retry once asking

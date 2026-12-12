@@ -1,4 +1,4 @@
-import { reviewDiff, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isStandardProjectPath, detectTaskStack, deterministicTaskPaths, normalizeTaskPathForStack, stackConstraintPrompt, skeletonCodeFor } from '../../../core/harness/AgentReview';
+import { reviewDiff, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isStandardProjectPath, detectTaskStack, deterministicTaskPaths, normalizeTaskPathForStack, stackConstraintPrompt, skeletonCodeFor, normalizePackageJsonForNodeEsm } from '../../../core/harness/AgentReview';
 import { isLikelyTruncated } from '../../../prompts/codeUtils';
 describe('Review con agentes + techo real', () => {
   it('bloquea secreto en contenido', () => {
@@ -149,10 +149,48 @@ describe('skeleton fallback y constraint zero-deps', () => {
   it('skeletonCodeFor genera un módulo ESM válido y mínimo para Node', () => {
     const code = skeletonCodeFor('Crear el módulo principal en src/index.js para Sistema de farmacia online', 'src/index.js', 'node');
     expect(code).toContain('export function');
-    expect(code.split('\n').length).toBeLessThanOrEqual(20);
+    expect(code.split('\n').length).toBeLessThanOrEqual(22);
     expect(code).not.toContain('require(');
     expect(code).toContain('Farmacia');   // dominio de la tarea en los exports
     expect(isLikelyTruncated(code, 'src/index.js')).toBe(false);
+  });
+
+  it('skeletonCodeFor en entrypoint Node incluye servidor node:http ejecutable', () => {
+    for (const entry of ['src/index.js', 'src/app.js', 'src/server.js']) {
+      const code = skeletonCodeFor('Crear el servidor para farmacia online', entry, 'node');
+      expect(code).toContain("from 'node:http'");
+      expect(code).toContain('/health');
+      expect(code).toContain('/api/catalog');
+      expect(code).toContain('import.meta.url');
+      expect(code).toContain('listen(');
+      expect(code).not.toContain('require(');
+    }
+    // un módulo que no es entrypoint sigue siendo el skeleton genérico
+    const svc = skeletonCodeFor('Crear servicio de pagos', 'src/services/payments.js', 'node');
+    expect(svc).not.toContain('node:http');
+    expect(svc).toContain('export function');
+  });
+
+  it('normalizePackageJsonForNodeEsm fuerza type:module, main y scripts golden path', () => {
+    const raw = JSON.stringify({ name: 'farmacia', dependencies: {}, scripts: { lint: 'eslint .' } });
+    const out = normalizePackageJsonForNodeEsm(raw);
+    expect(out).not.toBeNull();
+    const pkg = JSON.parse(out!);
+    expect(pkg.type).toBe('module');
+    expect(pkg.main).toBe('src/index.js');
+    expect(pkg.scripts).toMatchObject({
+      start: 'node src/index.js',
+      build: 'node --check src/index.js',
+      test: 'node --test',
+      lint: 'eslint .',   // scripts extra se conservan
+    });
+    expect(pkg.dependencies).toEqual({});
+    // un package.json ya correcto se re-escribe igual de válido
+    const again = normalizePackageJsonForNodeEsm(out!);
+    expect(JSON.parse(again!).type).toBe('module');
+    // JSON inválido → null (el caller conserva el original)
+    expect(normalizePackageJsonForNodeEsm('no es json')).toBeNull();
+    expect(normalizePackageJsonForNodeEsm('[1,2]')).toBeNull();
   });
 
   it('skeletonCodeFor respeta el stack de la extensión cuando no hay stack', () => {
