@@ -22,12 +22,59 @@ export function allowsRewrite(taskTitle: string | undefined): boolean {
 const REWRITE_MIN_LINES = 5;
 const REWRITE_MAX_RATIO = 0.5;
 
+// ── Standard project paths ─────────────────────────────────────────────────────
+// Manifests, docs and config belong to every project regardless of which source
+// dirs the fingerprinter evidenced; test dirs and *.test./*.spec. files are the
+// canonical place for test tasks and must never be flagged "out of scope".
+
+const ROOT_PROJECT_FILE_RE = /^(?:package\.json|tsconfig.*\.json|jsconfig\.json|pyproject\.toml|requirements[^/]*\.txt|setup\.py|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|go\.(?:mod|sum)|cargo\.(?:toml|lock)|[^/]*\.(?:csproj|sln|fsproj)|readme(?:\.[a-z0-9]+)?|makefile|dockerfile|docker-compose[^/]*|\.gitignore|\.gitattributes|\.editorconfig|\.prettierrc[^/]*|\.eslintrc[^/]*|agents\.md|changelog\.md|license[^/]*)$/i;
+const TEST_DIR_RE = /^(?:tests?|__tests__|spec)\//i;
+const TEST_FILE_RE = /\.(?:test|spec)\.[a-z0-9]+$/i;
+
+export function isRootProjectFile(relPath: string): boolean {
+  const base = relPath.replace(/\\/g, '/').split('/').pop() ?? '';
+  return ROOT_PROJECT_FILE_RE.test(base);
+}
+
+export function isTestFilePath(relPath: string): boolean {
+  const rel = relPath.replace(/\\/g, '/');
+  return TEST_DIR_RE.test(rel) || TEST_FILE_RE.test(rel.split('/').pop() ?? rel);
+}
+
+export function isStandardProjectPath(relPath: string): boolean {
+  return isTestFilePath(relPath) || isRootProjectFile(relPath);
+}
+
+// ── Test-task detection ────────────────────────────────────────────────────────
+// A task is a "write tests" task only when its MAIN objective is tests: a lead
+// verb plus a test object.  Words inside quotes/parens are script names
+// (`"test"`, `(node --test)`), not intent — "Crear package.json … (node --test)"
+// must never redirect package.json into tests/.
+
+const TEST_TASK_LEAD_RE = /^\s*(?:tarea\s+\d+[:.-]?\s*)?(?:epica\s+\d+[:.-]?\s*)?(?:SPEC-\d+[:.-]?\s*)?(cubrir|cubierto|escribir|añadir|agregar|add|write|implement\w*|crear|generar|testear|probar|coverage)\b/i;
+const TEST_TASK_OBJECT_RE = /\b(?:tests?|pruebas?|specs?|unitarios?|e2e|cobertura|integration)\b/i;
+
+export function isTestTaskTitle(title: string): boolean {
+  const core = title.replace(/\([^)]*\)/g, ' ').replace(/"[^"]*"|'[^']*'|`[^`]*`/g, ' ');
+  return TEST_TASK_LEAD_RE.test(core) && TEST_TASK_OBJECT_RE.test(core);
+}
+
+/** True when a test-intent task planned a non-test file: it belongs under tests/. */
+export function shouldRedirectToTestFile(title: string, relPath: string): boolean {
+  return isTestTaskTitle(title) && !isTestFilePath(relPath) && !isRootProjectFile(relPath);
+}
+
 export function reviewDiff(relPath: string, before: string, after: string, sources: string[], opts: { allowRewrite?: boolean } = {}): ReviewReport {
   const findings: ReviewFinding[] = [];
   if (/\.env$|\.pem$|\.key$|id_rsa/i.test(relPath)) {
     findings.push({ level: 'block', rule: 'seguridad', detail: `ruta protegida: ${relPath}` });
   }
-  if (sources.length && !sources.some(s => s === '.' || relPath.startsWith(s + '/') || relPath === s)) {
+  const relNorm = relPath.replace(/\\/g, '/');
+  const outsideSources = sources.length > 0 && !sources.some(s => {
+    const src = s.replace(/\\/g, '/');
+    return src === '.' || relNorm === src || relNorm.startsWith(src + '/');
+  });
+  if (outsideSources && !isStandardProjectPath(relNorm)) {
     findings.push({ level: 'block', rule: 'alcance', detail: `fuera de fuentes evidenciadas (${sources.join(',')})` });
   }
   const afterLines = after.split('\n');

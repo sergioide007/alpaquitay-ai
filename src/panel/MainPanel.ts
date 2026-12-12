@@ -26,7 +26,7 @@ import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform
 import { onboard } from '../core/platform/Onboard';
 import { IdeaInbox } from '../core/reception/IdeaInbox';
 import { unifiedDiff, diffMarkdown } from '../core/harness/FileDiff';
-import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite } from '../core/harness/AgentReview';
+import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile } from '../core/harness/AgentReview';
 import { guardWrite } from '../core/harness/PolicyGuard';
 import { logDecision } from '../core/harness/DecisionLog';
 import { DocsController } from '../documents/DocsController';
@@ -1855,6 +1855,23 @@ export class MainPanel {
     const treeSection = tree ? `Project structure:\n${tree}\n\n` : '';
     const header = correction ? `**Correction:** ${task.title}` : `**> Implementando:** ${task.title}`;
 
+    // Stack context for generated files (README/docs especially): a 1.5B model
+    // invents a stack otherwise.  Built once from fingerprint + platform contract.
+    let stackSection = '';
+    try {
+      const contract = pathFingerprint ? await readPlatformContract(this.mcpManager, pathFingerprint) : null;
+      const projectTitle = (specData.markdown.match(/^#\s+Spec:\s*(.+)$/m)?.[1] ?? '').trim();
+      const stackLabel = pathFingerprint?.frameworks?.[0] ?? contract?.stack ?? '';
+      const cmds = contract?.commands;
+      const parts = [
+        projectTitle && `Project: ${projectTitle}`,
+        stackLabel && `Stack: ${stackLabel}`,
+        cmds && `build: \`${cmds.build}\``,
+        cmds && `test: \`${cmds.test}\``,
+      ].filter(Boolean);
+      if (parts.length) { stackSection = `Project context: ${parts.join(' · ')}\n`; }
+    } catch { /* prompts siguen sin stack */ }
+
     try {
       const activeModelName = provider.modelName;
       const smallModel = isSmallModel(activeModelName);
@@ -1959,12 +1976,11 @@ export class MainPanel {
           before = cur.content;
         } catch { before = ''; }
 
-        // A test/spec task must not overwrite the entrypoint: aim it at a dedicated test file.
+        // A task whose MAIN objective is writing tests targets a dedicated test
+        // file — but never a manifest, README or config (guarded inside the helper).
         const relPosix = rel.replace(/\\/g, '/');
-        const isTestTask = /\b(tests?|specs?|pruebas?|cobertura|testear|unitarios?)\b/i.test(task.title);
-        const isTestPath = /(?:^|\/)(tests?|__tests__|spec)\//i.test(relPosix) || /\.(test|spec)\.[a-z0-9]+$/i.test(relPosix);
         let targetRel = rel;
-        if (isTestTask && !isTestPath) {
+        if (shouldRedirectToTestFile(task.title, relPosix)) {
           const m = relPosix.match(/^(.*)\.([A-Za-z0-9]+)$/);
           if (m) {
             targetRel = `tests/${nodePath.basename(m[1])}.test.${m[2]}`;
@@ -1988,6 +2004,7 @@ export class MainPanel {
           ? `Write ${language} source code for file: ${targetRel}\n` +
           `Purpose: ${task.title.slice(0, 120)}` +
           (correction ? `\nFix: ${correction}` : '') +
+          (stackSection ? `\n${stackSection}` : '') +
           existingSection +
           `\nOutput ONLY the raw ${language} code. First line must be code, not prose.` +
           (before.trim() !== '' ? ' Output the COMPLETE updated file.' : '')
@@ -1998,6 +2015,7 @@ export class MainPanel {
           `Expected functional content: ${task.title}` +
           (correction ? `\nFix: ${correction}` : '') +
           `\nSpec context: ${epicContext.slice(0, 400)}` +
+          (stackSection ? `\n\n${stackSection.trim()}` : '') +
           existingSection +
           (specStateSection ? `\n\n${specStateSection.trim()}` : '');
 
@@ -2360,10 +2378,19 @@ export class MainPanel {
       templateTitles = templateTaskTitles(this._specFormatTemplate(specFp, kind, layout, context));
       phaseDone('ground', true);
 
-      // 2. Draft.
-      phase('draft', `Redactando el spec con ${activeModelName}`);
-      let draft = refine(await callModel(this._buildSpecPrompt(context, small, specFp, kind, layout), small ? 800 : 2048, small ? 0.05 : 0.3));
-      phaseDone('draft', draft.check.ok);
+      // 2. Draft.  A small local model cannot reliably emit a full 3-epic spec
+      //    (~80s of inference, high failure rate): for greenfield go straight to
+      //    the deterministic evidence-based spec — same epics anchored to the
+      //    domain, in <10ms.  For existing repos keep the model but cap tokens.
+      let draft = { markdown: '', check: { ok: false, epics: 0, tasks: 0, problems: [] } as SpecCheck };
+      if (small && kind === 'greenfield') {
+        phase('draft', 'Spec base directo (modelo local pequeño + greenfield)');
+        phaseDone('draft', false);
+      } else {
+        phase('draft', `Redactando el spec con ${activeModelName}`);
+        draft = refine(await callModel(this._buildSpecPrompt(context, small, specFp, kind, layout), small ? 350 : 2048, small ? 0.05 : 0.3));
+        phaseDone('draft', draft.check.ok);
+      }
 
       // 3. Repair: one retry that names exactly what was wrong.  A small local model does not fix itself on a
       //    second pass (it costs another minute of inference), so it goes straight to the evidence-based base draft.
