@@ -70,7 +70,7 @@ export class AlpaquitayConfig {
       modelId: resolveLocalModelId(this.cfg.get<string>('localEngine.modelId', DEFAULT_LOCAL_MODEL_ID), cdnBase),
       device: this.cfg.get<EngineDevice>('localEngine.device', 'auto'),
       dtype: this.cfg.get<DtypeSetting>('localEngine.dtype', 'auto'),
-      maxNewTokens: this.cfg.get<number>('localEngine.maxNewTokens', 1024),
+      maxNewTokens: this.cfg.get<number>('localEngine.maxNewTokens', 2048),
       extraTrustedKeys: this.cfg.get<string[]>('localEngine.extraTrustedKeys', []),
     };
   }

@@ -8,6 +8,21 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.14.0] — 2026-12-11
+
+### Added
+- **Local-model task pipeline hardening (`fix/local-harness-quality-and-dod`).** End-to-end Spec → diff → review → apply → build/test → DoD gate now completes greenfield projects with small local models (`qwen2.5-coder-1.5b-instruct` verified across 9 live runs): deterministic task paths (manifests/docs forced from the title, canonical test paths per stack), strict stack lock (`.java`/`.py` normalized to the active stack), domain-anchored spec epics with modular per-service files, and small-model scope caps (≤35-line modules, ≤25-line `node:test` suites, 20–30-line truncation retries).
+- **Executable Node greenfield contract.** `package.json` is normalized on proposal (`"type": "module"`, `"main"`, `start`/`build`/`test` scripts) so `_isNodeEsmProject()` is true from SPEC-001; entrypoint skeletons emit a real `node:http` server (`GET /health`, `GET /api/catalog`, `POST /api/orders`) guarded by `import.meta.url`; `buildFallbackSpec` scaffolds manifest-first tasks.
+- **Review & repair loop.** `reviewDiff` gained ESM/CJS mixing blocks, missing-`export` warnings, real-test requirements (`test()`/`it()` + `src/` import), undeclared-symbol detection on entrypoints (`DOMAIN`, `handleRequest`…), and whitespace-only diff rejection. `_repairBlockedDiff` runs one model pass with the exact blocking message, falls back to a deterministic `node:test` suite for unfixable `*.test.*` diffs, and discards irreparable test diffs with `task-work-abort` instead of looping forever.
+- **Quality evidence gates.** `zeroTestsRan` fails `node --test`/`jest` output reporting 0 tests; cloud/infra architecture nodes now require real evidence (deps, IaC, compose files); local `src/` modules feed the Architecture canvas (Entrypoint/Domain/Workflow/Validation) so it never renders empty on pure-Node projects.
+- `config.ts` default `maxNewTokens` raised to **2048** for code generation (clamped in `LocalEngineHost`).
+
+### Fixed
+- `task-work-abort` now resets the webview working set and board column so the "AI is building…" banner never sticks and cards return to `todo`.
+- Auto-onboard + verified-done closure for greenfield projects; infra-evidence gate stops phantom `s3`/`lambda` nodes from spec prose; repair writes guarded against truncation and secrets.
+
+---
+
 ## [3.13.0] — 2026-12-10
 
 ### Added

@@ -4,6 +4,7 @@ import {
   stripTrailingFooter,
   sanitizeCode,
   isDegenerate,
+  isLikelyTruncated,
   generateCode,
 } from '../../../prompts/codeUtils';
 import { AIProvider } from '../../../core/interfaces';
@@ -171,6 +172,60 @@ describe('sanitizeCode', () => {
     const raw = '```\nexport const x = 1;\n```';
     const { code } = sanitizeCode(raw);
     expect(code).toBe('export const x = 1;');
+  });
+});
+
+// ── isLikelyTruncated ─────────────────────────────────────────────────────────
+
+describe('isLikelyTruncated', () => {
+  it('flags unbalanced braces in a cut JS file', () => {
+    const code = `export class Solicitud {\n  constructor() {\n    this.id = 1;\n  }\n`;
+    expect(isLikelyTruncated(code, 'src/models/solicitud.js')).toBe(true);
+  });
+
+  it('flags an unterminated string', () => {
+    const code = `export const msg = "hola mundo;\nexport const ok = true;`;
+    expect(isLikelyTruncated(code, 'src/a.ts')).toBe(true);
+  });
+
+  it('flags an unclosed template literal', () => {
+    const code = 'export const s = `line1\nline2';
+    expect(isLikelyTruncated(code, 'src/a.ts')).toBe(true);
+  });
+
+  it('flags an unclosed block comment', () => {
+    const code = 'const x = 1;\n/* pending work\nconst y = 2;';
+    expect(isLikelyTruncated(code, 'src/a.ts')).toBe(true);
+  });
+
+  it('accepts a complete file', () => {
+    const code = `export class Foo {\n  bar() { return { ok: true }; }\n}\nexport default Foo;`;
+    expect(isLikelyTruncated(code, 'src/a.ts')).toBe(false);
+  });
+
+  it('ignores delimiters inside strings, comments and regex literals', () => {
+    const code = `// }}} {{{ in comment\nconst s = "} ] ) ( [";\nconst re = /[}\\])]+/g;\nconst t = \`\${{a:1}}\`;\nexport function f() { return s + re.source + t; }`;
+    expect(isLikelyTruncated(code, 'src/a.ts')).toBe(false);
+  });
+
+  it('does not treat division as a regex', () => {
+    const code = `const half = total / 2 / count;\nexport function f() { return half; }`;
+    expect(isLikelyTruncated(code, 'src/a.ts')).toBe(false);
+  });
+
+  it('flags a Python file ending on a block opener', () => {
+    const code = 'def total(items):\n    s = 0\n    for i in items:\n        s += i';
+    expect(isLikelyTruncated(code, 'app.py')).toBe(false); // body present, balanced
+    expect(isLikelyTruncated('def f(x):\n    if x > 0:', 'app.py')).toBe(true);
+  });
+
+  it('skips languages without reliable delimiters', () => {
+    expect(isLikelyTruncated('unclosed { thing', 'README.md')).toBe(false);
+    expect(isLikelyTruncated('', 'a.ts')).toBe(true);
+  });
+
+  it('flags an odd number of code fences', () => {
+    expect(isLikelyTruncated('```ts\nconst a = 1;\n', 'a.ts')).toBe(true);
   });
 });
 

@@ -125,7 +125,7 @@ export function sanitizeSpec(markdown: string): string {
 }
 
 /** Contract of a usable spec.md: at least one epic and {@link MIN_SPEC_TASKS} real tasks, no placeholders left. */
-export function validateSpec(markdown: string, leakTokens: string[] = []): SpecCheck {
+export function validateSpec(markdown: string, leakTokens: string[] = [], templateTasks: string[] = []): SpecCheck {
   const problems: string[] = [];
   let longTitles = 0;
   let tasks = 0;
@@ -133,6 +133,8 @@ export function validateSpec(markdown: string, leakTokens: string[] = []): SpecC
   let tasksInCurrent = 0;
   let sawHeading = false;
   let placeholders = 0;
+  let templateHits = 0;
+  const templateKeys = new Set(templateTasks.map(taskKey));
 
   const closeEpic = () => { if (sawHeading && tasksInCurrent > 0) { epics++; } tasksInCurrent = 0; };
   for (const line of markdown.replace(/\r\n/g, '\n').split('\n')) {
@@ -152,12 +154,18 @@ export function validateSpec(markdown: string, leakTokens: string[] = []): SpecC
     if (isTemplateTask(title)) { placeholders++; continue; }
     tasks++;
     tasksInCurrent++;
+    if (templateKeys.has(taskKey(title))) { templateHits++; }
   }
   closeEpic();
 
   if (tasks === 0) { problems.push('no contiene tareas con el formato "- [ ] tarea"'); }
   else if (tasks < MIN_SPEC_TASKS) { problems.push(`solo ${tasks} tarea(s) válida(s); se necesitan al menos ${MIN_SPEC_TASKS}`); }
   if (placeholders > 0) { problems.push('copia textual de las plantillas del prompt'); }
+  // A small model told to "copy this structure" copies the tasks too: every (or nearly every)
+  // task identical to the injected template means the spec carries no domain information.
+  if (templateHits >= 2 || (tasks > 0 && templateHits === tasks)) {
+    problems.push('copia textual de las plantillas del prompt');
+  }
   if (longTitles > 0) { problems.push('títulos de épica demasiado largos (son tareas pegadas como encabezado)'); }
   const lower = markdown.toLowerCase();
   const leaked = [...new Set(leakTokens.filter(token => token && lower.includes(token.toLowerCase())))];
@@ -185,6 +193,103 @@ function subjectOf(request: string, english: boolean): string {
   const clean = request.replace(/\s+/g, ' ').trim();
   if (!clean) { return english ? 'the next project increment' : 'el siguiente incremento del proyecto'; }
   return clean.length > 80 ? `${clean.slice(0, 77).trimEnd()}...` : clean;
+}
+
+// ── Greenfield stack plan ─────────────────────────────────────────────────
+// An empty workspace still needs a concrete stack: the first task must create a real
+// manifest whose build/test commands run without heavy external setup, so `onboard`
+// can verify the platform contract as soon as the scaffold lands.
+
+export type GreenfieldStackId = 'node' | 'python' | 'java' | 'go' | 'dotnet' | 'rust';
+
+export interface GreenfieldStack {
+  id: GreenfieldStackId;
+  /** Stack label written into the spec and shown in prompts. */
+  label: string;
+  /** First build manifest the scaffold task must create. */
+  manifest: string;
+  /** Command behind "build" (script body for node, tool command otherwise). */
+  build: string;
+  /** Command behind "test". */
+  test: string;
+  /** Extra scaffold entries the first epic should mention. */
+  scaffold: string[];
+  sourceDir: string;
+  testDir: string;
+  /** Entrypoint file the second task must create: small models drift without it. */
+  entry: string;
+}
+
+const STACK_PATTERNS: Array<[GreenfieldStackId, RegExp]> = [
+  ['python', /\b(python|django|flask|fastapi|pytest|\.py)\b/i],
+  ['dotnet', /c#|csharp|f#|fsharp|\.net\b|\bdotnet\b|\basp\.net\b|\bblazor\b/i],
+  ['rust', /\b(rust|cargo)\b/i],
+  ['java', /\b(java|spring|maven|gradle|kotlin|jvm|servlet)\b/i],
+  ['go', /\b(go|golang)\b/i],
+];
+
+/** Stack the user asked for; Node.js + TypeScript is the default when nothing is named. */
+export function detectGreenfieldStack(request: string): GreenfieldStackId {
+  for (const [id, re] of STACK_PATTERNS) {
+    if (re.test(request)) { return id; }
+  }
+  return 'node';
+}
+
+const GREENFIELD_STACKS: Record<GreenfieldStackId, GreenfieldStack> = {
+  node: {
+    id: 'node', label: 'Node.js', manifest: 'package.json',
+    // Zero-dependency golden path: plain JS + node:test, runnable before any npm install.
+    build: 'node --test', test: 'node --test',
+    scaffold: ['"type": "module" + "main": "src/index.js" en package.json', '"start": "node src/index.js", "build": "node --check src/index.js", "test": "node --test"', 'tests/*.test.js'],
+    sourceDir: 'src', testDir: 'tests', entry: 'src/index.js',
+  },
+  python: {
+    id: 'python', label: 'Python', manifest: 'pyproject.toml + requirements.txt',
+    build: 'python -m build', test: 'pytest',
+    scaffold: ['src/<paquete>/', 'tests/test_*.py'],
+    sourceDir: 'src', testDir: 'tests', entry: 'src/app.py',
+  },
+  java: {
+    id: 'java', label: 'Java + Maven', manifest: 'pom.xml',
+    build: 'mvn -q package', test: 'mvn test',
+    scaffold: ['src/main/java', 'src/test/java'],
+    sourceDir: 'src/main/java', testDir: 'src/test/java', entry: 'src/main/java/Application.java',
+  },
+  go: {
+    id: 'go', label: 'Go', manifest: 'go.mod',
+    build: 'go build ./...', test: 'go test ./...',
+    scaffold: [],
+    sourceDir: '.', testDir: '(archivos *_test.go junto al código)', entry: 'main.go',
+  },
+  dotnet: {
+    id: 'dotnet', label: '.NET', manifest: '<proyecto>.sln + proyectos .csproj',
+    build: 'dotnet build', test: 'dotnet test',
+    scaffold: ['src/', 'tests/'],
+    sourceDir: 'src', testDir: 'tests', entry: 'Program.cs',
+  },
+  rust: {
+    id: 'rust', label: 'Rust', manifest: 'Cargo.toml',
+    build: 'cargo build', test: 'cargo test',
+    scaffold: ['src/main.rs', 'tests/'],
+    sourceDir: 'src', testDir: 'tests', entry: 'src/main.rs',
+  },
+};
+
+export function greenfieldStackPlan(request: string): GreenfieldStack {
+  return GREENFIELD_STACKS[detectGreenfieldStack(request)];
+}
+
+/** Domain phrase for greenfield specs: the request itself, trimmed and in the request's language. */
+export function greenfieldSubject(request: string): string {
+  return subjectOf(request, isEnglish(request));
+}
+
+/** Task titles found in a format template; a spec that copies them verbatim carried no information. */
+export function templateTaskTitles(markdown: string): string[] {
+  return markdown.replace(/\r\n/g, '\n').split('\n')
+    .map(line => line.match(TASK_RE)?.[1]?.trim())
+    .filter((title): title is string => !!title);
 }
 
 function isArchitectureRequest(request: string): boolean {
@@ -240,21 +345,27 @@ export function buildFallbackSpec(request: string, fp: WorkspaceFingerprint | nu
   const title = `# Spec: ${subject}`;
 
   if (kind === 'greenfield') {
+    const stack = greenfieldStackPlan(request);
+    const codeExt = stack.entry.split('.').pop() ?? 'js';
+    const scaffold = stack.scaffold.length ? ` y la estructura base (${stack.scaffold.join(', ')})` : '';
     return [
       title, '',
       `## Epic: ${t.baseEpic}`,
-      en ? `- [ ] Define the stack and create the initial project structure for ${subject}` : `- [ ] Definir el stack y crear la estructura inicial del proyecto para ${subject}`,
-      en ? '- [ ] Configure the build, the linter and the test command' : '- [ ] Configurar el build, el linter y el comando de pruebas',
-      en ? '- [ ] Write the README with the goal, the scope and how to run the project' : '- [ ] Redactar el README con el objetivo, el alcance y cómo ejecutar el proyecto',
+      en
+        ? `- [ ] Create ${stack.manifest} with working "build" (\`${stack.build}\`) and "test" (\`${stack.test}\`) commands${scaffold}`
+        : `- [ ] Crear ${stack.manifest} con comandos "build" (\`${stack.build}\`) y "test" (\`${stack.test}\`) ejecutables${scaffold}`,
+      en ? `- [ ] Create the minimal main module at ${stack.entry} for ${subject} with the base exported functions (max 35 lines)` : `- [ ] Crear el módulo principal mínimo en ${stack.entry} para ${subject} con las funciones base exportadas (máximo 35 líneas)`,
+      en ? `- [ ] Create the initial domain module in ${stack.sourceDir}/services/domain.${codeExt} for ${subject} (max 35 lines)` : `- [ ] Crear el módulo de dominio inicial en ${stack.sourceDir}/services/domain.${codeExt} para ${subject} (máximo 35 líneas)`,
+      en ? '- [ ] Write the README with the goal, the stack and how to run build and tests' : '- [ ] Redactar el README con el objetivo, el stack y cómo ejecutar build y tests',
       '',
       `## Epic: ${t.mainEpic}`,
-      en ? `- [ ] Model the core entities and rules of ${subject}` : `- [ ] Modelar las entidades y reglas centrales de ${subject}`,
-      en ? `- [ ] Implement the first end-to-end flow of ${subject}` : `- [ ] Implementar el primer flujo de extremo a extremo de ${subject}`,
-      en ? '- [ ] Validate inputs and handle errors in the main flow' : '- [ ] Validar entradas y manejar errores del flujo principal',
+      en ? `- [ ] Model the core entities and rules of ${subject} in ${stack.sourceDir}` : `- [ ] Modelar las entidades y reglas centrales de ${subject} en ${stack.sourceDir}`,
+      en ? `- [ ] Implement the first end-to-end flow of ${subject} in ${stack.sourceDir}/services/workflow.${codeExt}` : `- [ ] Implementar el primer flujo de extremo a extremo de ${subject} en ${stack.sourceDir}/services/workflow.${codeExt}`,
+      en ? `- [ ] Validate inputs and handle errors of the main flow in ${stack.sourceDir}/services/validation.${codeExt}` : `- [ ] Validar entradas y manejar errores del flujo principal en ${stack.sourceDir}/services/validation.${codeExt}`,
       '',
       `## Epic: ${t.qualityEpic}`,
-      en ? '- [ ] Add automated tests for the main flow' : '- [ ] Agregar pruebas automatizadas del flujo principal',
-      en ? '- [ ] Document how to run and use the project locally' : '- [ ] Documentar cómo ejecutar y usar el proyecto en local',
+      en ? `- [ ] Cover the main flow with automated tests in ${stack.testDir}` : `- [ ] Cubrir el flujo principal con pruebas automatizadas en ${stack.testDir}`,
+      en ? '- [ ] Run build and tests, fix what fails and document local usage' : '- [ ] Ejecutar build y tests, corregir lo que falle y documentar el uso local',
       '',
     ].join('\n');
   }

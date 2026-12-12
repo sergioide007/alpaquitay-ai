@@ -122,7 +122,8 @@ export const workspace = {
   })),
   workspaceFolders: undefined as unknown,
   onDidSaveTextDocument: jest.fn(() => ({ dispose: jest.fn() })),
-  onDidChangeConfiguration: jest.fn(() => ({ dispose: jest.fn() }))
+  onDidChangeConfiguration: jest.fn(() => ({ dispose: jest.fn() })),
+  findFiles: jest.fn().mockResolvedValue([])
 };
 
 export const commands = {

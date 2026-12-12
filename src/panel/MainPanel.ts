@@ -20,13 +20,13 @@ import {
 import { doraFrom, doraMarkdown } from '../core/platform/Dora';
 import { classifyFailure, postmortemMarkdown } from '../core/platform/Postmortem';
 import { dodGateForDone, dodGateMarkdown } from '../core/sdlc/DefinitionOfDone';
-import { QualityEvidence, QualityCheck, parseQualityEvidence } from '../core/sdlc/QualityEvidence';
+import { QualityEvidence, QualityCheck, parseQualityEvidence, zeroTestsRan } from '../core/sdlc/QualityEvidence';
 import { nextActionForBlockers } from '../core/sdlc/GateAdvice';
 import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform/DebtTracker';
 import { onboard } from '../core/platform/Onboard';
 import { IdeaInbox } from '../core/reception/IdeaInbox';
 import { unifiedDiff, diffMarkdown } from '../core/harness/FileDiff';
-import { reviewDiff, reviewMarkdown, debtBlocksBuild } from '../core/harness/AgentReview';
+import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isTestFilePath, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, skeletonCodeFor, testSkeletonFor, normalizePackageJsonForNodeEsm, type TaskStackKey, type ReviewReport } from '../core/harness/AgentReview';
 import { guardWrite } from '../core/harness/PolicyGuard';
 import { logDecision } from '../core/harness/DecisionLog';
 import { DocsController } from '../documents/DocsController';
@@ -43,6 +43,7 @@ import { verifyPullRequestDiff, pullRequestVerificationMarkdown } from '../core/
 import { specPathHints, sourceRule } from '../core/context/PathHints';
 import {
   workspaceKind, sanitizeSpec, validateSpec, buildFallbackSpec, carryOverProgress, stampSpec, specVersionOf,
+  greenfieldStackPlan, greenfieldSubject, templateTaskTitles,
 } from '../core/spec/SpecPipeline';
 import type { WorkspaceKind, SpecCheck, SourceLayout } from '../core/spec/SpecPipeline';
 import { countSpecHistory, snapshotSpec } from '../core/spec/SpecHistory';
@@ -50,12 +51,12 @@ import { detectSourceLayout } from '../core/spec/SourceLayout';
 import type { WorkspaceFingerprint } from '../core/context/WorkspaceFingerprinter';
 import {
   SystemEvidence, SystemNodeSpec,
-  systemNodesFromEvidence, systemNodesFromSpecText,
+  systemNodesFromEvidence, systemNodesFromSpecText, localModuleNodes,
   composeServiceNodes, mergeSystemNodes, epicNodeType, architectureSummary,
   MAX_EPIC_MODULES
 } from '../core/context/SystemArchitecture';
 
-import { generateCode, isSmallModel, deduplicateSpecTasks, normalizeSpecContent } from '../prompts/codeUtils';
+import { generateCode, isSmallModel, deduplicateSpecTasks, normalizeSpecContent, isLikelyTruncated } from '../prompts/codeUtils';
 import { HierarchicalMemory } from '../core/HierarchicalMemory';
 import { WebviewMessage, ModelOption, TaskStatus, SkillContext, SpecTask, ProviderType, ArchDiagram, ArchDiagramPatch, ArchNode, ArchEdge, ArchNodeType, AIProvider } from '../core/interfaces';
 import { thoughtStream } from '../core/harness/AgentThoughtStream';
@@ -741,8 +742,10 @@ export class MainPanel {
       const cp = await this._checkpoints.save('apply-diffs');
       let fpSources: string[] = [];
       try { fpSources = (await this._fingerprinter.fingerprint()).sourceDirs; } catch { /* review sigue */ }
+      const nodeEsm = await this._isNodeEsmProject();
       let ok = 0;
       let blocked = 0;
+      let discarded = 0;
       const appliedByTask = new Map<string, { files: string[]; title: string; epicTitle: string }>();
       for (const p of pendings) {
         try {
@@ -761,7 +764,7 @@ export class MainPanel {
             const current = exists.exists
               ? (await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string }).content
               : '';
-            const rebasedReview = reviewDiff(rel, current, after, fpSources);
+            const rebasedReview = reviewDiff(rel, current, after, fpSources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
             this._post({ type: 'chat-chunk', content: reviewMarkdown(rel, rebasedReview) });
             if (!rebasedReview.pass) { blocked++; continue; }
             const newKey = `pending-diff:${rel}`;
@@ -781,9 +784,16 @@ export class MainPanel {
           const v = guardWrite(rel);
           if (v.verdict === 'deny') { this._post({ type: 'chat-chunk', content: `Bloqueado: ${v.reason}` }); blocked++; continue; }
           // Cap.12: review con agente antes de escribir (local, sin LLM).
-          const rev = reviewDiff(rel, before, after, pending.kind === 'document' ? [] : fpSources);
+          const rev = reviewDiff(rel, before, after, pending.kind === 'document' ? [] : fpSources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
           this._post({ type: 'chat-chunk', content: reviewMarkdown(rel, rev) });
-          if (!rev.pass) { blocked++; logDecision(this.mcpManager, `review-blocked:${rel}`, { route: 'code', lane: 'build', confidence: 1, reasons: rev.findings.map(f => f.detail), needsConfirm: false, chip: '⛔ review' }, {}).catch(() => { }); continue; }
+          if (!rev.pass) {
+            // One repair pass so a blocked diff is not a dead end: the model rewrites
+            // the file against the exact blocking message and we re-review it.
+            const repair = await this._repairBlockedDiff(rel, p.key, pending, before, rev, fpSources, nodeEsm);
+            if (repair === 'discarded') { discarded++; } else { blocked++; }
+            logDecision(this.mcpManager, `review-blocked:${rel}`, { route: 'code', lane: 'build', confidence: 1, reasons: rev.findings.map(f => f.detail), needsConfirm: false, chip: '⛔ review' }, {}).catch(() => { });
+            continue;
+          }
           const exists = await this.mcpManager.executeTool('filesystem', 'file_exists', { path: rel }) as { exists: boolean };
           if (exists.exists) {
             const current = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string };
@@ -820,17 +830,16 @@ export class MainPanel {
       const checkpointNote = cp.startsWith('no-git:') || cp.startsWith('no-checkpoint:')
         ? `Checkpoint de Git no disponible (\`${cp}\`); continué sin él.`
         : `Checkpoint creado: \`${cp}\``;
-      this._post({ type: 'chat-chunk', content: `> ${checkpointNote}\n\n**${ok} archivo(s) aplicados${blocked ? `; ${blocked} diff(s) siguen pendientes por resolver` : ''}.**` });
+      this._post({ type: 'chat-chunk', content: `> ${checkpointNote}\n\n**${ok} archivo(s) aplicados${blocked ? `; ${blocked} diff(s) siguen pendientes por resolver` : ''}${discarded ? `; ${discarded} diff(s) de test descartados tras fallo de reparación` : ''}.**` });
 
       for (const [taskId, taskChanges] of appliedByTask) {
         const remainingForTask = this._pendingDiffCountForTask(taskId);
         const fingerprint = await this._fingerprinter.fingerprint();
-        let contract: PlatformContract | null = null;
-        try { contract = await readPlatformContract(this.mcpManager, fingerprint); } catch { /* gate explica */ }
+        const contract = await this._ensureVerifiedContract(fingerprint);
         const hasCode = await this._isCodeProject(fingerprint);
         let evidence: QualityEvidence | null = null;
         if (hasCode && remainingForTask === 0 && contract && isPlatformContractVerified(contract)) {
-          evidence = await this._runBuildAndTests(taskId, taskChanges.files, contract.commands);
+          evidence = await this._runBuildAndTestsWithRepair(taskId, taskChanges.files, contract.commands, taskChanges.title);
           await this._saveQualityEvidence(evidence);
         }
         const gate = dodGateForDone(remainingForTask, contract, evidence, hasCode);
@@ -1147,18 +1156,25 @@ export class MainPanel {
         let contract: PlatformContract | null = null;
         try { contract = await readPlatformContract(this.mcpManager, fp); } catch { /* onboard lo reconstruye */ }
         if (hasCode && !(contract && isPlatformContractVerified(contract))) {
+          if (fp.pkgManager === 'unknown') {
+            this._post({ type: 'chat-chunk', content: '\n\n**Siguiente acción:** el stack no se pudo detectar (falta un manifiesto como `package.json`, `pom.xml`, `go.mod` o `pyproject.toml`). Genera la estructura base o envía `onboard {"build":"comando","test":"comando"}` y pulsa **Resolve gate**.' });
+            thoughtStream.stepDone(sessionId, 'gate', false);
+            this._post({ type: 'chat-done', model });
+            return;
+          }
           thoughtStream.progress(sessionId, 'gate', 'Verificando el contrato de plataforma (onboard)');
           this._post({ type: 'chat-chunk', content: '\n_El contrato de plataforma no está verificado: ejecuto `onboard`…_' });
           const report = await onboard(this.mcpManager, this.git);
           this._fingerprinter.invalidate();
           this._post({ type: 'chat-chunk', content: `\n> Contrato: \`${report.testCmd}\` ${report.verified ? 'verificado' : 'sin verificar'}` });
           if (!report.verified) {
-            this._post({ type: 'chat-chunk', content: '\n\n**Siguiente acción:** el stack no se pudo detectar. Envía `onboard {"build":"comando","test":"comando"}` con tus comandos y pulsa **Resolve gate**.' });
+            this._post({ type: 'chat-chunk', content: '\n\n**Siguiente acción:** envía `onboard {"build":"comando","test":"comando"}` con tus comandos y pulsa **Resolve gate**.' });
             thoughtStream.stepDone(sessionId, 'gate', false);
             this._post({ type: 'chat-done', model });
             return;
           }
           await this._clearContractBlockers(true);
+          try { contract = await readPlatformContract(this.mcpManager, await this._fingerprinter.fingerprint()); } catch { contract = null; }
         }
       }
       thoughtStream.progress(sessionId, 'gate', 'Ejecutando build y tests');
@@ -1208,12 +1224,11 @@ export class MainPanel {
     if (status === 'done') {
       const pendingDiffs = this._pendingDiffCountForTask(taskId);
       const fingerprint = await this._fingerprinter.refresh();
-      let contract: PlatformContract | null = null;
-      try { contract = await readPlatformContract(this.mcpManager, fingerprint); } catch { /* gate explica */ }
+      const contract = await this._ensureVerifiedContract(fingerprint);
       const hasCode = await this._isCodeProject(fingerprint);
       let evidence: QualityEvidence | null = null;
       if (hasCode && pendingDiffs === 0 && contract && isPlatformContractVerified(contract)) {
-        evidence = await this._runBuildAndTests(taskId, [], contract.commands);
+        evidence = await this._runBuildAndTestsWithRepair(task.id, [], contract.commands, task.title);
         await this._saveQualityEvidence(evidence);
       }
       const gate = dodGateForDone(pendingDiffs, contract, evidence, hasCode);
@@ -1285,6 +1300,32 @@ export class MainPanel {
     try {
       const entries = await this.mcpManager.executeTool('filesystem', 'list_files', { path: '.' }) as Array<{ name: string; isDirectory: boolean }>;
       return entries.slice(0, 30).map(e => `${e.isDirectory ? 'd' : 'f'} ${e.name}`).join('\n');
+    } catch { return ''; }
+  }
+
+  // Exported symbols of existing source files, so later tasks import real modules
+  // instead of inventing MyClass/YourClass.  Best-effort: empty string on any failure.
+  private async _exportedSymbolsSection(): Promise<string> {
+    try {
+      const uris = await vscode.workspace.findFiles(
+        '**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,py,java,go,rs,cs,php}',
+        '**/{node_modules,.git,.alpaquitay,dist,out,build,coverage}/**',
+        8
+      );
+      const lines: string[] = [];
+      for (const u of uris.slice(0, 6)) {
+        const rel = nodePath.relative(this.workspaceRoot, u.fsPath).replace(/\\/g, '/');
+        try {
+          const res = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content?: string };
+          const content = (res?.content ?? '').slice(0, 2500);
+          const names = [...content.matchAll(
+            /(?:export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z_$][\w$]*)|module\.exports\.\s*([A-Za-z_$][\w$]*)|exports\.([A-Za-z_$][\w$]*)|^\s*def\s+([A-Za-z_]\w*)|^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)|(?:public|internal|private|protected)\s+(?:static\s+|async\s+|override\s+|virtual\s+)*[\w<>[\],.?]+\s+([A-Za-z_]\w*)\s*\()/gm
+          )].map(m => m.slice(1).find(Boolean)).filter((x): x is string => !!x);
+          const uniq = [...new Set(names)].slice(0, 8);
+          if (uniq.length) { lines.push(`- ${rel}: ${uniq.join(', ')}`); }
+        } catch { /* unreadable file — skip */ }
+      }
+      return lines.length ? `Existing exports (import these instead of inventing new classes):\n${lines.join('\n')}` : '';
     } catch { return ''; }
   }
 
@@ -1438,12 +1479,11 @@ export class MainPanel {
       const pendingDiffs = this._pendingDiffCountForTask(task.id);
       this._fingerprinter.invalidate();
       const fingerprint = await this._fingerprinter.fingerprint();
-      let contract: PlatformContract | null = null;
-      let evidence: QualityEvidence | null = null;
-      try { contract = await readPlatformContract(this.mcpManager, fingerprint); } catch { /* gate explica */ }
+      const contract = await this._ensureVerifiedContract(fingerprint);
       const hasCode = await this._isCodeProject(fingerprint);
+      let evidence: QualityEvidence | null = null;
       if (hasCode && pendingDiffs === 0 && contract && isPlatformContractVerified(contract)) {
-        evidence = await this._runBuildAndTests(task.id, [], contract.commands);
+        evidence = await this._runBuildAndTestsWithRepair(task.id, [], contract.commands, task.title);
         await this._saveQualityEvidence(evidence);
       }
       const gate = dodGateForDone(pendingDiffs, contract, evidence, hasCode);
@@ -1524,6 +1564,105 @@ export class MainPanel {
     return fingerprint.languages.length > 0 || fingerprint.pkgManager !== 'unknown' || (await this._hasCodeFiles());
   }
 
+  /** True when package.json declares "type": "module" — .js files are ESM then. */
+  private async _isNodeEsmProject(): Promise<boolean> {
+    try {
+      const res = await this.mcpManager.executeTool('filesystem', 'read_file', { path: 'package.json' }) as { content?: string };
+      const pkg = JSON.parse(res?.content ?? '{}') as { type?: string };
+      return pkg?.type === 'module';
+    } catch { return false; }
+  }
+
+  /**
+   * One model pass to fix a review-blocked pending diff (esm/cjs, test-quality…).
+   * The model gets the exact blocking message plus the current content; the
+   * rewritten file is re-reviewed and only stored back when it passes, so the
+   * next "Revisar y aplicar" click is not a dead end.
+   */
+  private async _repairBlockedDiff(
+    rel: string,
+    diffKey: string,
+    pending: PendingChange,
+    before: string,
+    rev: ReviewReport,
+    sources: string[],
+    nodeEsm: boolean,
+  ): Promise<'repaired' | 'discarded' | 'failed'> {
+    const provider = this.aiManager.getActive();
+    const blockMsgs = rev.findings.filter(f => f.level === 'block').map(f => f.detail).join('; ');
+    if (!blockMsgs) { return 'failed'; }
+    const language = (({
+      ts: 'TypeScript', tsx: 'TSX', js: 'JavaScript', jsx: 'JSX',
+      java: 'Java', py: 'Python', go: 'Go', rs: 'Rust', kt: 'Kotlin', cs: 'C#'
+    } as Record<string, string>)[rel.split('.').pop()?.toLowerCase() ?? ''] ?? 'code');
+    const prompt = `Fix this review error in ${rel}: ${blockMsgs}. Rewrite the complete file using pure ES Modules (import/export), no require() or __dirname.\n\nCurrent file content:\n\`\`\`\n${pending.after}\n\`\`\``;
+    let fixed = '';
+    let rev2: ReviewReport | null = null;
+    if (provider) {
+      try {
+        fixed = await generateCode(provider, prompt, rel, pending.taskTitle ?? 'Fix review findings', language, { maxTokens: 2048 }, provider.modelName);
+      } catch { /* cae al fallback determinista si aplica */ }
+    }
+    if (fixed && fixed.replace(/\s+/g, '') !== pending.after.replace(/\s+/g, '')) {
+      rev2 = reviewDiff(rel, before, fixed, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
+      if (rev2.pass) {
+        pending.after = fixed;
+        if (diffKey !== `pending-diff:${rel}`) { this._memory.delete('config', diffKey); }
+        this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
+        this._post({ type: 'chat-chunk', content: `Auto-reparación aplicada a \`${rel}\`: el diff pendiente ya pasa la revisión. Vuelve a pulsar "Revisar y aplicar" para escribirlo.` });
+        return 'repaired';
+      }
+    }
+    // Deterministic fallback: a *.test.* file the model cannot fix gets a real
+    // node:test suite instead of a dead-end diff (farmacia-live-9).
+    const isTestDiff = isTestFilePath(rel) && /\.(?:test|spec)\.[mc]?[jt]sx?$/i.test(rel);
+    if (isTestDiff && nodeEsm) {
+      const entry = await this._detectSrcEntry();
+      const fallback = testSkeletonFor(rel, entry);
+      const revFb = reviewDiff(rel, before, fallback, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
+      if (revFb.pass && !revFb.findings.some(f => f.level === 'block')) {
+        pending.after = fallback;
+        if (diffKey !== `pending-diff:${rel}`) { this._memory.delete('config', diffKey); }
+        this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
+        this._post({ type: 'chat-chunk', content: `Auto-reparación determinista aplicada a \`${rel}\`: se generó una suite \`node:test\` mínima que importa \`${entry}\`. Vuelve a pulsar "Revisar y aplicar" para escribirla.` });
+        return 'repaired';
+      }
+    }
+    // Last resort for test diffs: never leave a broken *.test.* diff looping —
+    // discard it and tell the webview so the user can retry the task cleanly.
+    if (isTestDiff) {
+      this._memory.delete('config', diffKey);
+      this._memory.delete('config', `pending-diff:${rel}`);
+      // Keep the board coherent: the card goes back to todo and the webview
+      // re-renders, so nothing stays stuck in review/in-progress.
+      if (pending.taskId) {
+        try {
+          await this.specManager.setBoardStatus(pending.taskId, 'todo');
+          await this._sendSpec();
+        } catch { /* el abort ya limpia el estado del webview */ }
+      }
+      const reason = 'el modelo local no generó una prueba válida para este archivo; diff descartado para no bloquear el flujo';
+      this._post({ type: 'task-work-abort', taskId: pending.taskId ?? '', title: pending.taskTitle ?? rel, reason });
+      this._post({ type: 'chat-chunk', content: `(!) \`${rel}\` siguió bloqueado tras la auto-reparación; descarté el diff pendiente para que no quede en bucle. Vuelve a ejecutar la tarea para reintentarla.` });
+      return 'discarded';
+    }
+    if (rev2 && !rev2.pass) {
+      this._post({ type: 'chat-chunk', content: `(!) La auto-reparación de \`${rel}\` sigue sin pasar la revisión; el diff original se conserva.` });
+    }
+    return 'failed';
+  }
+
+  /** First runnable src entrypoint for the deterministic test fallback. */
+  private async _detectSrcEntry(): Promise<string> {
+    for (const name of ['index.js', 'app.js', 'server.js', 'main.js']) {
+      try {
+        const r = await this.mcpManager.executeTool('filesystem', 'file_exists', { path: `src/${name}` }) as { exists: boolean };
+        if (r.exists) { return `src/${name}`; }
+      } catch { /* sigue con el siguiente candidato */ }
+    }
+    return 'src/index.js';
+  }
+
   private async _fixBuildErrors(
     provider: AIProvider,
     modelName: string,
@@ -1564,11 +1703,36 @@ export class MainPanel {
 
       try {
         const code = await generateCode(provider, fixPrompt, fp, taskContext, langOf(fp), { maxTokens: 2048 }, modelName);
-        if (code.length > 30) {
-          await writeFile(abs, code, 'utf-8');
-          await this._formatGeneratedFile(abs);
-          fixed.push(fp);
+        if (code.length <= 30) { continue; }
+        // A repair that changes nothing is not a repair: skip the write and the audit noise.
+        if (code.trim() === currentCode.trim()) { continue; }
+        // Guardrails: a repair write must be complete, path-safe, secret-free and
+        // non-destructive — same bar as a reviewed diff, minus the scope check
+        // (the file was already vetted when it entered the candidate list).
+        const rel = nodePath.isAbsolute(fp) ? nodePath.relative(this.workspaceRoot, fp) : fp;
+        const relPosix = rel.replace(/\\/g, '/');
+        const pathGuard = guardWrite(relPosix);
+        const reject = (reason: string) => {
+          this._post({ type: 'chat-chunk', content: `\n(!)  Reparación descartada en \`${relPosix}\`: ${reason}` });
+          logDecision(this.mcpManager, `repair-denied:${relPosix}`, {
+            route: 'code', lane: 'build', confidence: 1, reasons: [reason], needsConfirm: false, chip: 'reparación',
+          }, {}).catch(() => { });
+        };
+        if (pathGuard.verdict === 'deny') { reject(pathGuard.reason); continue; }
+        if (isLikelyTruncated(code, fp)) { reject('salida truncada (llaves/paréntesis sin cerrar)'); continue; }
+        const repairReview = reviewDiff(relPosix, currentCode, code, [], { nodeEsm: await this._isNodeEsmProject() });
+        if (!repairReview.pass) {
+          reject(repairReview.findings.filter(f => f.level === 'block').map(f => `${f.rule}: ${f.detail}`).join('; '));
+          continue;
         }
+        await writeFile(abs, code, 'utf-8');
+        await this._formatGeneratedFile(abs);
+        fixed.push(fp);
+        const repairDiff = unifiedDiff(relPosix, currentCode, code);
+        thoughtStream.fileChange(`repair:${taskContext.slice(0, 40)}`, relPosix, 'applied', repairDiff.diff, repairDiff.added, repairDiff.removed);
+        logDecision(this.mcpManager, `repair-applied:${relPosix}`, {
+          route: 'code', lane: 'build', confidence: 1, reasons: ['auto-repair tras build/test fallido'], needsConfirm: false, chip: 'reparación',
+        }, {}).catch(() => { });
       } catch { /* skip — leave file as-is */ }
     }
     return fixed;
@@ -1613,16 +1777,17 @@ export class MainPanel {
     if (cmds.test) {
       this._post({ type: 'chat-chunk', content: `\n\n*Tests: \`${cmds.test}\`...*` });
       const res = await this._runCommand(cmds.test, TEST_TIMEOUT_MS);
+      const emptySuite = res.success && zeroTestsRan(res.output);
       tests = {
         command: cmds.test,
-        status: res.success ? 'passed' : 'failed',
-        ...(!res.success ? { detail: res.timedOut ? `tiempo agotado tras ${TEST_TIMEOUT_MS / 1000}s` : (res.output.slice(-500) || 'exit code no-cero') } : {}),
+        status: res.success && !emptySuite ? 'passed' : 'failed',
+        ...((!res.success || emptySuite) ? { detail: emptySuite ? '0 tests ejecutados: añade casos con node:test' : (res.timedOut ? `tiempo agotado tras ${TEST_TIMEOUT_MS / 1000}s` : (res.output.slice(-500) || 'exit code no-cero')) } : {}),
       };
       this._post({
         type: 'chat-chunk',
-        content: res.success
+        content: res.success && !emptySuite
           ? `\n  all tests pass`
-          : `\n  tests fallaron; se requiere un nuevo diff revisable:\n\`\`\`\n${res.output.slice(-1500)}\n\`\`\``,
+          : `\n  tests fallaron; se requiere un nuevo diff revisable:\n\`\`\`\n${(emptySuite ? '0 tests ejecutados: la suite no contiene casos test()/it() que importen de src/.' : res.output.slice(-1500))}\n\`\`\``,
       });
     }
 
@@ -1634,6 +1799,61 @@ export class MainPanel {
       tests,
       recordedAt: new Date().toISOString(),
     };
+  }
+
+  /**
+   * Greenfield rescue: after apply the manifest may exist on disk.  When the
+   * stored contract is missing/unverified but the fingerprint knows a package
+   * manager, run `onboard` once so build/test commands become verifiable without
+   * asking the user for manual commands.  Returns the freshest contract.
+   */
+  private async _ensureVerifiedContract(fingerprint: WorkspaceFingerprint): Promise<PlatformContract | null> {
+    let contract: PlatformContract | null = null;
+    try { contract = await readPlatformContract(this.mcpManager, fingerprint); } catch { /* gate explica */ }
+    if (contract && isPlatformContractVerified(contract)) { return contract; }
+    if (fingerprint.pkgManager === 'unknown') { return contract; }
+    try {
+      const report = await onboard(this.mcpManager, this.git);
+      this._fingerprinter.invalidate();
+      if (report.verified) { await this._clearContractBlockers(true); }
+      const fresh = await this._fingerprinter.fingerprint();
+      try { contract = await readPlatformContract(this.mcpManager, fresh); } catch { contract = null; }
+    } catch { /* sin onboard: el gate reporta el blocker */ }
+    return contract;
+  }
+
+  /**
+   * Build+test evidence with one bounded repair pass: when a check fails and a
+   * provider is available, `_fixBuildErrors` rewrites the offending files once
+   * and the checks re-run.  The last run is the evidence of record.
+   */
+  private async _runBuildAndTestsWithRepair(
+    taskId: string,
+    writtenFiles: string[],
+    commands: PlatformContract['commands'],
+    taskContext = ''
+  ): Promise<QualityEvidence> {
+    const evidence = await this._runBuildAndTests(taskId, writtenFiles, commands);
+    const failed = evidence.build.status === 'failed' || evidence.tests.status === 'failed';
+    const provider = this.aiManager.getActive();
+    if (!failed || !provider) { return evidence; }
+
+    const errorOutput = [evidence.build.detail, evidence.tests.detail].filter(Boolean).join('\n');
+    let candidates = writtenFiles;
+    if (candidates.length === 0) {
+      try {
+        const matches = await vscode.workspace.findFiles(
+          `**/*.{${SOURCE_CODE_EXTENSIONS.join(',')}}`,
+          '**/{node_modules,vendor,dist,build,.git,.venv,venv,__pycache__,target,coverage,out,.next,bin,obj}/**',
+          60
+        );
+        candidates = matches.map(u => nodePath.relative(this.workspaceRoot, u.fsPath).replace(/\\/g, '/'));
+      } catch { candidates = []; }
+    }
+    const fixed = await this._fixBuildErrors(provider, provider.modelName, taskContext || `Task ${taskId}`, candidates, errorOutput);
+    if (fixed.length === 0) { return evidence; }
+    this._post({ type: 'chat-chunk', content: `\n\n_Reparación aplicada en ${fixed.map(f => `\`${f}\``).join(', ')} — repitiendo build y tests..._` });
+    return this._runBuildAndTests(taskId, [...new Set([...writtenFiles, ...fixed])], commands);
   }
 
   private _waitForDiagnostics(uri: vscode.Uri, timeoutMs = 5000): Promise<vscode.Diagnostic[]> {
@@ -1772,6 +1992,45 @@ export class MainPanel {
     const treeSection = tree ? `Project structure:\n${tree}\n\n` : '';
     const header = correction ? `**Correction:** ${task.title}` : `**> Implementando:** ${task.title}`;
 
+    // Stack context for generated files (README/docs especially): a 1.5B model
+    // invents a stack otherwise.  Built once from fingerprint + platform contract.
+    let stackSection = '';
+    let taskStack: TaskStackKey | null = null;
+    try {
+      const contract = pathFingerprint ? await readPlatformContract(this.mcpManager, pathFingerprint) : null;
+      taskStack = detectTaskStack(
+        contract?.stack,
+        specData.markdown.slice(0, 4000),
+        pathFingerprint?.frameworks.join(' '),
+        pathFingerprint?.languages.map(l => l.name).join(' '),
+        pathFingerprint?.pkgManager === 'unknown' ? null : pathFingerprint?.pkgManager,
+      );
+      const projectTitle = (specData.markdown.match(/^#\s+Spec:\s*(.+)$/m)?.[1] ?? '').trim();
+      const stackLabel = pathFingerprint?.frameworks?.[0] ?? contract?.stack ?? '';
+      const cmds = contract?.commands;
+      const parts = [
+        projectTitle && `Project: ${projectTitle}`,
+        stackLabel && `Stack: ${stackLabel}`,
+        cmds && `build: \`${cmds.build}\``,
+        cmds && `test: \`${cmds.test}\``,
+      ].filter(Boolean);
+      if (parts.length) { stackSection = `Project context: ${parts.join(' · ')}\n`; }
+    } catch { /* prompts siguen sin stack */ }
+    // Node greenfield with empty deps must forbid require()/external packages —
+    // a 1.5B model emits `require('uuid')` otherwise (farmacia-live-6).
+    let nodeZeroDeps = false;
+    if (taskStack === 'node' || taskStack === 'typescript') {
+      try {
+        const pkgRes = await this.mcpManager.executeTool('filesystem', 'read_file', { path: 'package.json' }) as { content?: string };
+        const pkg = JSON.parse(pkgRes?.content ?? '{}') as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+        nodeZeroDeps = !Object.keys(pkg.dependencies ?? {}).length && !Object.keys(pkg.devDependencies ?? {}).length;
+      } catch {
+        nodeZeroDeps = true;   // no manifest yet: greenfield node ⇒ zero deps by construction
+      }
+    }
+    const stackRule = stackConstraintPrompt(taskStack, { nodeZeroDeps });
+    const exportsSection = await this._exportedSymbolsSection().catch(() => '');
+
     try {
       const activeModelName = provider.modelName;
       const smallModel = isSmallModel(activeModelName);
@@ -1780,6 +2039,11 @@ export class MainPanel {
       // -- Phase 0a: Extract explicit paths from task title + epic context -------
       // Handles spec annotations like "archivo src/feature/Service.ts" or backtick refs.
       let filePaths = this._extractPathHints(`${task.title}\n${epicContext}`);
+      // A task that names its target ("Crear package.json…", "src/index.js", test
+      // intent) is planned deterministically — a 1.5B planner once answered
+      // "src/index.js" for a package.json task and the manifest never existed.
+      const forcedPaths = deterministicTaskPaths(task.title, taskStack);
+      if (forcedPaths.length > 0) { filePaths = forcedPaths; }
 
       // Mutating skills are not auto-run here: the inline path below is the single
       // transaction that guarantees preview -> approval -> apply -> quality gate.
@@ -1798,12 +2062,14 @@ export class MainPanel {
           ? `Task: "${task.title}"\n` +
           (tree ? `Existing files:\n${tree}\n` : '') +
           `Source path rule: ${pathRule}\n` +
+          (stackRule ? `${stackRule}\n` : '') +
           `Give ONE workspace-relative file path to create or modify. No placeholders. Output only the path, nothing else.`
           : `${correction ? 'Fix' : 'Implement'}: ${task.title}\n\n` +
           treeSection +
           `Task context:\n${epicContext}\n\n` +
           specStateSection +
           (correction ? `Problem to fix: ${correction}\n\n` : '') +
+          (stackRule ? `${stackRule}\n\n` : '') +
           `List the relative file paths to create or modify (one per line).\n` +
           `If no path is specified, infer a reasonable workspace-relative path from the existing structure and source folders above. If none are evidenced, use the workspace root. Never use placeholders or invent src/.\n` +
           `Output ONLY the paths, no explanations, no markdown.`;
@@ -1834,6 +2100,11 @@ export class MainPanel {
       filePaths = filePaths.map(p => resolveSourceDirPlaceholder(p, pathFingerprint?.sourceDirs ?? []));
       const rejectedPaths = filePaths.filter(p => toWorkspaceRelative(p, this.workspaceRoot) === null);
       filePaths = [...new Set(filePaths.map(p => toWorkspaceRelative(p, this.workspaceRoot)).filter((p): p is string => p !== null))];
+      // Language drift guard: a Node project must never get .java/.py files.  Foreign
+      // code extensions are rewritten to the active stack's extension in place.
+      if (taskStack) {
+        filePaths = filePaths.map(p => normalizeTaskPathForStack(p, taskStack));
+      }
       if (rejectedPaths.length) {
         this._post({ type: 'chat-chunk', content: `\nRutas fuera del proyecto descartadas: ${rejectedPaths.map(p => `\`${p}\``).join(', ')}` });
       }
@@ -1842,6 +2113,7 @@ export class MainPanel {
 
       // -- Phase 2: Generate reviewable changes (no workspace writes) -----------
       const written: string[] = [];
+      let discardReason = 'ningún diff sobrevivió a la revisión';
 
       // Spec file path for protection check
       const specAbsPath = nodePath.resolve(this.specManager.specPath);
@@ -1869,33 +2141,137 @@ export class MainPanel {
           (correction ? `Fix: ${correction} - ` : '') +
           `${task.title}. Context: ${epicContext.slice(0, 300)}`;
 
+        const rel = nodePath.isAbsolute(filePath) ? nodePath.relative(this.workspaceRoot, filePath) : filePath;
+        let before = '';
+        try {
+          const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string };
+          before = cur.content;
+        } catch { before = ''; }
+
+        // A task whose MAIN objective is writing tests targets a dedicated test
+        // file — but never a manifest, README or config (guarded inside the helper).
+        const relPosix = rel.replace(/\\/g, '/');
+        let targetRel = rel;
+        if (shouldRedirectToTestFile(task.title, relPosix)) {
+          const m = relPosix.match(/^(.*)\.([A-Za-z0-9]+)$/);
+          if (m) {
+            targetRel = `tests/${nodePath.basename(m[1])}.test.${m[2]}`;
+            before = '';
+            try {
+              const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: targetRel }) as { content: string };
+              before = cur.content;
+            } catch { before = ''; }
+          }
+        }
+
+        // Existing content goes into the prompt (small models included) so the model
+        // edits instead of blindly regenerating — the main cause of destructive rewrites.
+        const existingSection = before.trim() !== ''
+          ? `\nCurrent content of ${targetRel} (PRESERVE existing functionality; output the COMPLETE updated file, modify as little as possible):\n\`\`\`${ext}\n${before.slice(0, 2500)}${before.length > 2500 ? '\n// … (truncated)' : ''}\n\`\`\`\n`
+          : '';
+
+        // Entrypoint files must be a real runnable server, not generic fs helpers —
+        // otherwise `npm start` has nothing to boot (farmacia-live-7).
+        const entryHint = /(^|\/)(?:index|main|app|server)\.[mc]?[jt]sx?$/i.test(targetRel) &&
+          (taskStack === 'node' || taskStack === 'typescript')
+          ? ' This is the project entrypoint: expose JSON endpoints for the domain with node:http (GET /health plus the domain GET/POST routes), start the server only when run directly (import.meta.url vs process.argv[1]), and keep it minimal.'
+          : '';
+
         // Small models echo back prompt labels ("Spec context:", "## NOW GENERATE:") as code.
         // Use an ultra-minimal prompt that starts with a direct code instruction.
         const codePrompt = smallModel
-          ? `Write ${language} source code for file: ${filePath}\n` +
+          ? `Write ${language} source code for file: ${targetRel}\n` +
           `Purpose: ${task.title.slice(0, 120)}` +
           (correction ? `\nFix: ${correction}` : '') +
-          `\nOutput ONLY the raw ${language} code. First line must be code, not prose.`
+          (stackSection ? `\n${stackSection}` : '') +
+          (stackRule ? `\n${stackRule}` : '') +
+          (exportsSection ? `\n${exportsSection}` : '') +
+          existingSection +
+          `\nOutput ONLY the raw ${language} code. First line must be code, not prose.` +
+          ` Write a minimal, complete module with at most 3 small exported functions (maximum 35 lines total). No demo data, no console.log examples, no comments. Ensure every { and ( is closed.` +
+          // Test tasks on Node/TS get a compact node:test template: a 1.5B model
+          // otherwise writes a dozen cases and truncates twice (farmacia-live-5).
+          (isTestTaskTitle(task.title) && (taskStack === null || taskStack === 'node' || taskStack === 'typescript')
+            ? ' Write at most 2 short unit tests (maximum 25 lines total) using node:test and node:assert/strict importing the exported functions from ../src/. No comments, no large mock objects.'
+            : '') +
+          entryHint +
+          (before.trim() !== '' ? ' Output the COMPLETE updated file.' : '')
           : `${masterPrompt}\n\n` +
           `## NOW GENERATE:\n` +
-          `File: ${filePath}\n` +
+          `File: ${targetRel}\n` +
           `Language: ${language}\n` +
           `Expected functional content: ${task.title}` +
           (correction ? `\nFix: ${correction}` : '') +
           `\nSpec context: ${epicContext.slice(0, 400)}` +
+          (stackSection ? `\n\n${stackSection.trim()}` : '') +
+          (stackRule ? `\n\n${stackRule}` : '') +
+          (exportsSection ? `\n\n${exportsSection.trim()}` : '') +
+          entryHint +
+          existingSection +
           (specStateSection ? `\n\n${specStateSection.trim()}` : '');
 
         try {
-          const content = await generateCode(provider, codePrompt, filePath, description, language, { maxTokens: 1024 }, activeModelName);
-          const rel = nodePath.isAbsolute(filePath) ? nodePath.relative(this.workspaceRoot, filePath) : filePath;
+          let content = await generateCode(provider, codePrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
+          if (isLikelyTruncated(content, targetRel)) {
+            this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` llegó truncado — reintentando pidiendo el archivo completo...` });
+            const retryPrompt = `${codePrompt}\n\nWARNING: the previous answer was TRUNCATED mid-file (unbalanced braces, parens or strings). Output the COMPLETE file again — compact but with every block, brace, string and statement properly closed. Do not stop early.` +
+              (smallModel ? ' Reduce scope to a minimal module of 20-30 lines with only the basic exports the task requires — shorter is better than truncated.' : '');
+            content = await generateCode(provider, retryPrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
+            if (isLikelyTruncated(content, targetRel)) {
+              // Small model + NEW file truncated twice: a minimal compilable skeleton
+              // keeps the pipeline unblocked (the diff still goes through review).
+              if (smallModel && before.trim() === '') {
+                content = skeletonCodeFor(task.title, targetRel, taskStack);
+                this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` truncado dos veces — generando skeleton mínimo del stack para no bloquear el pipeline.` });
+              } else {
+                this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue truncado tras el reintento — diff descartado para no proponer código roto.` });
+                discardReason = `\`${targetRel}\` llegó truncado dos veces`;
+                continue;
+              }
+            }
+          }
+          // Greenfield Node: whatever the model wrote for package.json, enforce the
+          // ESM golden path so _isNodeEsmProject() is true from SPEC-001.
+          if (/^package\.json$/i.test(targetRel) && nodeZeroDeps) {
+            const normalizedPkg = normalizePackageJsonForNodeEsm(content);
+            if (normalizedPkg) {
+              content = normalizedPkg;
+              this._post({ type: 'chat-chunk', content: `\n  package.json normalizado: "type": "module" + scripts start/build/test.` });
+            }
+          }
+          // A +0/-0 diff is noise: the model echoed the file back.  Retry once asking
+          // for the actual new functionality; if it still changes nothing, discard it
+          // instead of asking the user to apply an empty diff.
+          let fd = unifiedDiff(targetRel, before, content);
+          // "No real change": identical modulo whitespace — a diff that only adds or
+          // removes blank lines (+0/-1 of pure whitespace) is noise, not a change.
+          const squashWs = (s: string) => s.replace(/\s+/g, '');
+          const emptyDiff = (fd.added === 0 && fd.removed === 0) ||
+            (before.trim() !== '' && squashWs(content) === squashWs(before));
+          if (emptyDiff) {
+            this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` no tendría cambios (+0/-0) — reintentando pidiendo la funcionalidad nueva...` });
+            content = await generateCode(
+              provider,
+              `${codePrompt}\n\nThe file already exists with EXACTLY this content. Add the NEW functionality required by the task — do not repeat the existing code unchanged.`,
+              targetRel, description, language, { maxTokens: 2048 }, activeModelName
+            );
+            if (isLikelyTruncated(content, targetRel)) {
+              this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` llegó truncado en el reintento — diff descartado.` });
+              discardReason = `\`${targetRel}\` llegó truncado en el reintento de diff vacío`;
+              continue;
+            }
+            fd = unifiedDiff(targetRel, before, content);
+            const stillEmpty = (fd.added === 0 && fd.removed === 0) ||
+              (before.trim() !== '' && squashWs(content) === squashWs(before));
+            if (stillEmpty) {
+              this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue sin cambios tras el reintento — diff vacío descartado.` });
+              discardReason = `\`${targetRel}\` no produjo cambios reales`;
+              continue;
+            }
+          }
           // Experto: diff-first (FABLE-5 B). No se escribe directo: se guarda pendiente
           // y se muestra el diff. `si aplicar` lo escribe con checkpoint.
-          let before = '';
-          try {
-            const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string };
-            before = cur.content;
-          } catch { before = ''; }
-          const v = guardWrite(rel);
+          const v = guardWrite(targetRel);
           if (v.verdict === 'deny') {
             this._post({ type: 'chat-chunk', content: `\nBloqueado: ${v.reason}` });
             continue;
@@ -1908,16 +2284,28 @@ export class MainPanel {
             epicTitle: task.epicTitle,
             language,
           };
-          this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', task.id] });
+          this._memory.set('config', `pending-diff:${targetRel}`, JSON.stringify(pending), { tags: ['diff', 'pending', task.id] });
           await this._memory.save().catch(() => { });
-          written.push(filePath);
-          this._memory.extractFromCode(filePath, content, language);
-          const fd = unifiedDiff(rel, before, content);
-          thoughtStream.fileChange(task.id, rel, 'proposed', fd.diff, fd.added, fd.removed);
+          written.push(targetRel);
+          this._memory.extractFromCode(targetRel, content, language);
+          thoughtStream.fileChange(task.id, targetRel, 'proposed', fd.diff, fd.added, fd.removed);
           const preview = fd.diff.split('\n').slice(0, 25).join('\n');
-          this._post({ type: 'chat-chunk', content: `\n**Cambio propuesto en \`${rel}\` (+${fd.added}/-${fd.removed})**\n\`\`\`diff\n${preview}\n\`\`\`\nRevisa el diff en Cambios. Usa **Revisar y aplicar** para ejecutar las comprobaciones o **Descartar cambios** para rechazarlo.` });
+          this._post({ type: 'chat-chunk', content: `\n**Cambio propuesto en \`${targetRel}\` (+${fd.added}/-${fd.removed})**\n\`\`\`diff\n${preview}\n\`\`\`\nRevisa el diff en Cambios. Usa **Revisar y aplicar** para ejecutar las comprobaciones o **Descartar cambios** para rechazarlo.` });
         } catch (e) {
           this._post({ type: 'chat-chunk', content: `\n(!)  No se pudo escribir \`${filePath}\`: ${e}` });
+        }
+      }
+
+      // The task named package.json but nothing produced it: without the manifest
+      // the fingerprinter stays 'unknown' and the DoD gate can never verify.
+      if (/\bpackage\.json\b/i.test(task.title) && !written.includes('package.json')) {
+        let onDisk = false;
+        try {
+          await this.mcpManager.executeTool('filesystem', 'read_file', { path: 'package.json' });
+          onDisk = true;
+        } catch { /* absent */ }
+        if (!onDisk) {
+          this._post({ type: 'chat-chunk', content: `\n(!)  Advertencia: la tarea menciona \`package.json\` pero no se generó — sin manifiesto, \`onboard\` no detectará el gestor de paquetes y el DoD quedará bloqueado.` });
         }
       }
 
@@ -1935,9 +2323,21 @@ export class MainPanel {
 
       } else if (filePaths.length === 0) {
         this._post({ type: 'chat-chunk', content: `\n\n[info] El AI no identified archivos para crear. Usa el skill \`create-file\` o especifica la ruta en la tarea.` });
+        this.specManager.setBoardStatus(task.id, 'todo');
+        const taskRef = specData.tasks.find(t => t.id === task.id);
+        if (taskRef) { taskRef.done = false; taskRef.status = 'todo'; }
+        this._post({ type: 'spec-data', data: specData });
+        this._post({ type: 'task-work-abort', taskId: task.id, title: task.title, reason: 'el planificador no propuso ninguna ruta' });
         this._post({ type: 'chat-done', model: planModel });
       } else {
         this._post({ type: 'chat-chunk', content: `\n\n(!)  No se pudieron escribir los archivos. Verifica que el workspace este abierto y sea accesible.` });
+        // Every file was discarded (truncation, guard, error): nothing is pending,
+        // so the card goes back to Todo and the "AI is building" banner clears.
+        this.specManager.setBoardStatus(task.id, 'todo');
+        const taskRef = specData.tasks.find(t => t.id === task.id);
+        if (taskRef) { taskRef.done = false; taskRef.status = 'todo'; }
+        this._post({ type: 'spec-data', data: specData });
+        this._post({ type: 'task-work-abort', taskId: task.id, title: task.title, reason: discardReason });
         this._post({ type: 'chat-done', model: planModel });
       }
 
@@ -1958,6 +2358,9 @@ export class MainPanel {
         taskId: task.id,
         error: msg
       });
+      // chat-done clears the "AI is building… Watch progress" state in the webview;
+      // without it an early failure leaves the banner stuck forever.
+      this._post({ type: 'chat-done', model: provider.modelName });
     }
   }
 
@@ -2026,21 +2429,33 @@ export class MainPanel {
   // Canonical format template injected into every spec-generation prompt so the model
   // knows exactly what structure is required and doesn't invent RNF_XX / #### styles.
   // Paths are stack-aware examples, never a reason to scaffold a different project.
-  private _specFormatTemplate(fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null): string {
+  private _specFormatTemplate(fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null, request = ''): string {
     const h = specPathHints(fp);
     // The real package root beats the generic example: a small model copies the example verbatim.
     const domainPath = layout ? `${layout.mainRoot}/domain` : h.component;
     const infraPath = layout ? `${layout.mainRoot}/infrastructure` : h.endpoint;
     const testPath = layout?.testRoot ?? h.test;
     if (kind === 'greenfield') {
-      // Empty workspace: the first epic is the project base, so a new project is a valid answer.
+      // Empty workspace: the first epic is the project base. The template names the requested
+      // domain and a concrete stack+manifest, so even a verbatim copy lands a usable spec —
+      // and validateSpec rejects it anyway when the model adds nothing of its own.
+      const plan = greenfieldStackPlan(request);
+      const domain = greenfieldSubject(request);
+      const scaffold = plan.scaffold.length ? ` y la estructura base (${plan.scaffold.join(', ')})` : '';
+      const codeExt = plan.entry.split('.').pop() ?? 'js';
       return (
-        `## Epic: Base del proyecto\n` +
-        `- [ ] Crear la estructura inicial del proyecto y su configuración de build\n` +
-        `- [ ] Implementar el modelo principal de la solicitud\n\n` +
-        `## Epic: Funcionalidad principal\n` +
-        `- [ ] Implementar el primer flujo completo de la solicitud\n` +
-        `- [ ] Cubrir el flujo con una prueba automatizada\n`
+        `## Epic: Base del proyecto — ${domain}\n` +
+        `- [ ] Crear ${plan.manifest} con comandos "build" (\`${plan.build}\`) y "test" (\`${plan.test}\`) ejecutables${scaffold}\n` +
+        `- [ ] Crear el módulo principal mínimo en ${plan.entry} para ${domain} con las funciones base exportadas (máximo 35 líneas)\n` +
+        `- [ ] Crear el módulo de dominio inicial en ${plan.sourceDir}/services/domain.${codeExt} para ${domain} (máximo 35 líneas)\n` +
+        `- [ ] Redactar el README con el objetivo, el stack y cómo ejecutar build y tests\n\n` +
+        `## Epic: Funcionalidad principal — ${domain}\n` +
+        `- [ ] Modelar las entidades y reglas de ${domain} en ${plan.sourceDir}\n` +
+        `- [ ] Implementar el primer flujo completo de ${domain} en ${plan.sourceDir}/services/workflow.${codeExt}\n` +
+        `- [ ] Validar entradas y manejar errores del flujo principal en ${plan.sourceDir}/services/validation.${codeExt}\n\n` +
+        `## Epic: Calidad y entrega\n` +
+        `- [ ] Cubrir el flujo principal con pruebas automatizadas en ${plan.testDir}\n` +
+        `- [ ] Ejecutar build y tests, corregir lo que falle y documentar el uso local\n`
       );
     }
     return (
@@ -2054,15 +2469,18 @@ export class MainPanel {
   }
 
   /** Compact, factual context that keeps even a small local model grounded. */
-  private _specWorkspaceContext(fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null): string {
+  private _specWorkspaceContext(fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null, request = ''): string {
     if (!fp) {
       return 'No se pudo leer el workspace. No inventes un stack ni inicialices un proyecto nuevo; limita el spec a la solicitud del usuario.';
     }
     if (kind === 'greenfield') {
+      const plan = greenfieldStackPlan(request);
       return [
         'WORKSPACE NUEVO — no hay código fuente ni manifiestos de build detectados.',
+        `- Stack objetivo: ${plan.label}. La primera tarea crea ${plan.manifest} con "build" → \`${plan.build}\` y "test" → \`${plan.test}\` (ejecutables sin dependencias externas pesadas).`,
         '- Es válido proponer la estructura inicial del proyecto y elegir un stack coherente con la solicitud.',
-        '- Si la solicitud nombra un lenguaje o framework, úsalo; si no, elige uno habitual y sencillo.'
+        '- Si la solicitud nombra un lenguaje o framework, úsalo; si no, elige el stack objetivo y dilo en la primera tarea.',
+        '- Todas las tareas deben nombrar el dominio concreto de la solicitud; nada de títulos genéricos.'
       ].join('\n');
     }
     const languages = fp.languages.map(language => `${language.name} (${language.pct}%)`).join(', ') || 'sin archivos fuente detectados';
@@ -2103,9 +2521,9 @@ export class MainPanel {
 
   private _buildSpecPrompt(context: string, small: boolean, fp: WorkspaceFingerprint | null = null, kind: WorkspaceKind = workspaceKind(fp), layout: SourceLayout | null = null): string {
     const ctxSlice = context.slice(0, 1000);
-    const template = this._specFormatTemplate(fp, kind, layout);
+    const template = this._specFormatTemplate(fp, kind, layout, context);
     const rule = sourceRule(fp);
-    const workspace = this._specWorkspaceContext(fp, kind, layout);
+    const workspace = this._specWorkspaceContext(fp, kind, layout, context);
     const scope = this._specScopeRule(context, kind);
     if (small) {
       return context
@@ -2148,8 +2566,8 @@ export class MainPanel {
   private _buildSpecRetryPrompt(context: string, fp: WorkspaceFingerprint | null, kind: WorkspaceKind = workspaceKind(fp), problems: string[] = [], layout: SourceLayout | null = null): string {
     const why = problems.length ? `Motivo: ${problems.join('; ')}.\n` : '';
     return `El borrador anterior no es un spec válido. ${why}Regenera el spec.md desde cero para: ${context.slice(0, 1000) || 'la solicitud actual'}\n\n` +
-      `CONTEXTO VERIFICADO DEL WORKSPACE:\n${this._specWorkspaceContext(fp, kind, layout)}\n\n` +
-      `FORMATO OBLIGATORIO:\n${this._specFormatTemplate(fp, kind, layout)}\n` +
+      `CONTEXTO VERIFICADO DEL WORKSPACE:\n${this._specWorkspaceContext(fp, kind, layout, context)}\n\n` +
+      `FORMATO OBLIGATORIO:\n${this._specFormatTemplate(fp, kind, layout, context)}\n` +
       `Reglas:\n` +
       `- ${this._specScopeRule(context, kind)}\n` +
       `- ${sourceRule(fp)}\n` +
@@ -2201,10 +2619,11 @@ export class MainPanel {
     };
     // normalizeSpecContent -> sanitizeSpec -> deduplicateSpecTasks -> contract check.
     let leakTokens: string[] = [];
+    let templateTitles: string[] = [];
     const refine = (raw: string): { markdown: string; check: SpecCheck } => {
       const normalized = normalizeSpecContent(raw);
       const markdown = deduplicateSpecTasks(sanitizeSpec(normalized));
-      const check = validateSpec(markdown, leakTokens);
+      const check = validateSpec(markdown, leakTokens, templateTitles);
       // Sanitising strips copied template text, which would hide the real cause from the repair prompt.
       const copied = validateSpec(normalized, leakTokens).problems.find(problem => /plantillas|ejemplo del prompt/.test(problem));
       return { markdown, check: check.ok || !copied ? check : { ...check, problems: [...new Set([copied, ...check.problems])] } };
@@ -2223,12 +2642,23 @@ export class MainPanel {
       leakTokens = [hints.component, hints.endpoint, hints.validator, hints.test]
         .map(hint => /Feature/.test(hint) ? (hint.split('/').pop() ?? hint) : hint)   // Java: "Feature.java"; others: the full example path
         .filter(token => token.length > 3 && !requestLower.includes(token.toLowerCase()));
+      // Task titles of the exact template injected into the prompt: a verbatim copy is rejected.
+      templateTitles = templateTaskTitles(this._specFormatTemplate(specFp, kind, layout, context));
       phaseDone('ground', true);
 
-      // 2. Draft.
-      phase('draft', `Redactando el spec con ${activeModelName}`);
-      let draft = refine(await callModel(this._buildSpecPrompt(context, small, specFp, kind, layout), small ? 800 : 2048, small ? 0.05 : 0.3));
-      phaseDone('draft', draft.check.ok);
+      // 2. Draft.  A small local model cannot reliably emit a full 3-epic spec
+      //    (~80s of inference, high failure rate): for greenfield go straight to
+      //    the deterministic evidence-based spec — same epics anchored to the
+      //    domain, in <10ms.  For existing repos keep the model but cap tokens.
+      let draft = { markdown: '', check: { ok: false, epics: 0, tasks: 0, problems: [] } as SpecCheck };
+      if (small && kind === 'greenfield') {
+        phase('draft', 'Spec base directo (modelo local pequeño + greenfield)');
+        phaseDone('draft', false);
+      } else {
+        phase('draft', `Redactando el spec con ${activeModelName}`);
+        draft = refine(await callModel(this._buildSpecPrompt(context, small, specFp, kind, layout), small ? 350 : 2048, small ? 0.05 : 0.3));
+        phaseDone('draft', draft.check.ok);
+      }
 
       // 3. Repair: one retry that names exactly what was wrong.  A small local model does not fix itself on a
       //    second pass (it costs another minute of inference), so it goes straight to the evidence-based base draft.
@@ -2347,17 +2777,38 @@ export class MainPanel {
     const fromWorkspace = systemNodesFromEvidence(evidence);
     const fromCompose = composeServiceNodes(evidence.composeServices);
     const specData = await this.specManager.load();
-    const fromSpec = systemNodesFromSpecText(specData.markdown);
-    const systemSpecs = mergeSystemNodes(mergeSystemNodes(fromWorkspace, fromCompose), fromSpec);
+    // Cloud/infra nodes (s3, lambda, queue, cache…) require real evidence — deps,
+    // IaC or compose — never loose words in the spec prose (farmacia-live-6).
+    const infraEvidence = [...fromWorkspace, ...fromCompose].some(n =>
+      ['storage', 'lambda', 'queue', 'cache', 'container', 'cdn'].includes(n.type));
+    const fromSpec = systemNodesFromSpecText(specData.markdown, { allowInfra: infraEvidence });
+    // Node-puro sin deps: los módulos fuente existentes son la evidencia del canvas.
+    let localFiles: string[] = [];
+    try {
+      const uris = await vscode.workspace.findFiles(
+        'src/**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,py,java,go,rs,cs,php}',
+        '**/{node_modules,dist,out,build,coverage,tests,__tests__}/**',
+        12
+      );
+      localFiles = uris.map(u => nodePath.relative(this.workspaceRoot, u.fsPath).replace(/\\/g, '/'));
+    } catch { /* canvas sigue con lo demás */ }
+    const fromModules = localModuleNodes(localFiles);
+    const systemSpecs = mergeSystemNodes(mergeSystemNodes(mergeSystemNodes(fromWorkspace, fromCompose), fromModules), fromSpec);
 
-    // 2) Módulos de épica: complemento funcional sin duplicar componentes del sistema
+    // 2) Módulos de épica: complemento funcional sin duplicar componentes del sistema.
+    //    "## Epic:" headings are plan scaffolding, not services — strip the prefix,
+    //    drop generic scaffold epics and untyped ones (they would all become "svc").
+    const SCAFFOLD_EPIC_RE = /^(base|project foundation|foundation|quality|calidad|verification|verificaci[oó]n|scope|alcance|baseline|l[ií]nea base|core functionality|funcionalidad principal|funcionalidad|main|principal|general|entrega|delivery|setup|configuraci[oó]n|config)(\b|\s|$)/i;
     const systemTypes = new Set(systemSpecs.map(n => n.type));
     const epics = [...new Set(specData.tasks.map(t => t.epicTitle))];
     const moduleSpecs: SystemNodeSpec[] = [];
-    for (const epic of epics) {
+    for (const rawEpic of epics) {
       if (moduleSpecs.length >= MAX_EPIC_MODULES) { break; }
+      const epic = rawEpic.replace(/^epic:\s*/i, '').trim();
+      if (!epic || SCAFFOLD_EPIC_RE.test(epic)) { continue; }
       const type = epicNodeType(epic);
-      if (type !== 'service' && systemTypes.has(type)) { continue; }
+      if (type === 'service') { continue; }
+      if (systemTypes.has(type)) { continue; }
       systemTypes.add(type);
       moduleSpecs.push({ type, name: epic, source: 'epic' });
     }
@@ -4337,6 +4788,7 @@ window.addEventListener('message', e => {
     case 'task-work-blocked':      onTaskWorkBlocked(msg.taskId, msg.title, msg.blockers); break;
     case 'task-work-done':         onTaskWorkDone(msg.taskId, msg.title); break;
     case 'task-work-error':        onTaskWorkError(msg.taskId, msg.error); break;
+    case 'task-work-abort':        onTaskWorkAbort(msg.taskId, msg.title, msg.reason); break;
     case 'task-correction-needed': showCorrectionForm(msg.taskId, msg.title); break;
     case 'settings-data':          S.settings = msg.settings; renderSettings(msg.settings); break;
     case 'arch-data':              S.arch = msg.diagram || { nodes:[], edges:[] }; renderArch(); if(msg.summary) toast(msg.summary,'ok'); break;
@@ -4597,6 +5049,16 @@ function onTaskWorkReview(taskId, title, files) { workingTasks.delete(taskId); b
 function onTaskWorkBlocked(taskId, title, blockers) { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.set(taskId, blockers || []); renderBoard(); toast('DoD gate blocked: ' + title + (blockers && blockers.length ? ' · ' + blockers[0] : ''), 'info'); }
 function onTaskWorkDone(taskId, title)    { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.delete(taskId); renderBoard(); toast('Verified: ' + title, 'ok'); }
 function onTaskWorkError(taskId, error)   { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.delete(taskId); renderBoard(); toast('Task error: ' + error, 'err'); }
+function onTaskWorkAbort(taskId, title, reason) {
+  workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.delete(taskId);
+  // The abort path already posts spec-data with status 'todo'; patch the local copy
+  // too so the card leaves the In Progress column even if ordering ever differs.
+  if (S.spec && S.spec.tasks) {
+    const t = S.spec.tasks.find(x => x.id === taskId);
+    if (t && t.status === 'in-progress') { t.status = 'todo'; t.done = false; }
+  }
+  renderBoard(); addSystemMessage('Aborted: ' + title + ' — ' + reason);
+}
 function showCorrectionForm(taskId, title) {
   hideEmpty();
   const div = document.createElement('div'); div.className = 'msg correction-msg';

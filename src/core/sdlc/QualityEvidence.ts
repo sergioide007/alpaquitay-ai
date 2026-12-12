@@ -63,6 +63,16 @@ export function evaluateQualityEvidence(evidence: QualityEvidence | null): Quali
   return { pass: blockers.length === 0, blockers, checklist };
 }
 
+/**
+ * `node --test` / jest exit 0 with ZERO executed cases is a false-positive green:
+ * the suite ran but proved nothing.  Detect the summary counters in the output.
+ */
+export function zeroTestsRan(output: string): boolean {
+  if (/#\s*tests\s+0\b/.test(output)) { return true; }        // node:test TAP summary
+  if (/\bTests:\s*0\b/.test(output)) { return true; }        // jest summary
+  return false;
+}
+
 export function parseQualityEvidence(value: string | undefined): QualityEvidence | null {
   if (!value) { return null; }
   try {

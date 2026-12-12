@@ -1,7 +1,7 @@
 import {
   SystemEvidence, SystemNodeSpec,
   systemNodesFromEvidence, systemNodesFromSpecText,
-  composeServiceNodes, mergeSystemNodes, epicNodeType, architectureSummary
+  composeServiceNodes, mergeSystemNodes, epicNodeType, architectureSummary, localModuleNodes
 } from '../../../core/context/SystemArchitecture';
 
 const ev = (partial: Partial<SystemEvidence>): SystemEvidence => ({
@@ -105,7 +105,7 @@ describe('SystemArchitecture — arquitectura del sistema (no solo épicas)', ()
         '## Epic: Tiempo real',
         '- [ ] Notificaciones por WebSocket y correo email'
       ].join('\n');
-      const nodes = systemNodesFromSpecText(spec);
+      const nodes = systemNodesFromSpecText(spec, { allowInfra: true });
       const map = new Map(nodes.map(n => [n.type, n.name]));
       expect(map.get('auth')).toBe('Auth (JWT/OAuth)');
       expect(map.get('db')).toBe('PostgreSQL');
@@ -114,8 +114,27 @@ describe('SystemArchitecture — arquitectura del sistema (no solo épicas)', ()
       expect(names(nodes)).toContain('Notifications Service');
     });
 
+    it('sin evidencia de infra, la prosa del spec no crea nodos cloud (bug s3 Object Storage)', () => {
+      const spec = [
+        '## Epic: Pagos y delivery',
+        '- [ ] Implementar pagos con entrega a domicilio usando almacenamiento de objetos y colas de mensajes',
+        '- [ ] Desplegar functions serverless en docker'
+      ].join('\n');
+      const nodes = systemNodesFromSpecText(spec);
+      const types = nodes.map(n => n.type);
+      expect(types).not.toContain('storage');
+      expect(types).not.toContain('queue');
+      expect(types).not.toContain('cache');
+      expect(types).not.toContain('lambda');
+      expect(types).not.toContain('container');
+      expect(names(nodes)).not.toContain('Object Storage (S3)');
+      // Con evidencia real (deps/IaC/compose) los mismos nodos sí aparecen.
+      const withInfra = systemNodesFromSpecText(spec, { allowInfra: true });
+      expect(withInfra.map(n => n.type)).toContain('storage');
+    });
+
     it('detecta frontend y API REST declarados en el spec', () => {
-      const nodes = systemNodesFromSpecText('SPA en React con backend REST y despliegue en docker');
+      const nodes = systemNodesFromSpecText('SPA en React con backend REST y despliegue en docker', { allowInfra: true });
       expect(names(nodes)).toContain('React SPA');
       expect(names(nodes)).toContain('REST API');
       expect(names(nodes)).toContain('Infrastructure (IaC)');
@@ -164,5 +183,27 @@ describe('SystemArchitecture — arquitectura del sistema (no solo épicas)', ()
     it('cadena vacía cuando no hay sistema detectado', () => {
       expect(architectureSummary([], 0)).toBe('');
     });
+  });
+});
+
+describe('localModuleNodes (proyecto Node puro sin deps)', () => {
+  it('mapea src/index.js a Entrypoint y services/* a módulos', () => {
+    const nodes = localModuleNodes([
+      'src/index.js', 'src/services/domain.js', 'src/services/workflow.js',
+      'src/services/validation.js', 'tests/app.test.js', 'src/utils.test.js',
+    ]);
+    const map = new Map(nodes.map(n => [n.name, n.type]));
+    expect(map.get('Entrypoint')).toBe('api');
+    expect(map.get('Domain')).toBe('service');
+    expect(map.get('Workflow')).toBe('service');
+    expect(map.get('Validation')).toBe('auth');
+    // tests nunca generan nodos
+    expect(nodes.some(n => /test/i.test(n.name))).toBe(false);
+  });
+
+  it('deduplica por stem y respeta el cap', () => {
+    const nodes = localModuleNodes(['src/index.js', 'src/nested/index.ts', 'src/a.js', 'src/b.js', 'src/c.js', 'src/d.js', 'src/e.js', 'src/f.js', 'src/g.js']);
+    expect(nodes.length).toBeLessThanOrEqual(8);
+    expect(nodes.filter(n => n.name === 'Entrypoint')).toHaveLength(1);
   });
 });
