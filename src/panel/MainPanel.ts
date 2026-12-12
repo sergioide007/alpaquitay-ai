@@ -26,7 +26,7 @@ import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform
 import { onboard } from '../core/platform/Onboard';
 import { IdeaInbox } from '../core/reception/IdeaInbox';
 import { unifiedDiff, diffMarkdown } from '../core/harness/FileDiff';
-import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, type TaskStackKey } from '../core/harness/AgentReview';
+import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, skeletonCodeFor, type TaskStackKey } from '../core/harness/AgentReview';
 import { guardWrite } from '../core/harness/PolicyGuard';
 import { logDecision } from '../core/harness/DecisionLog';
 import { DocsController } from '../documents/DocsController';
@@ -1907,7 +1907,19 @@ export class MainPanel {
       ].filter(Boolean);
       if (parts.length) { stackSection = `Project context: ${parts.join(' · ')}\n`; }
     } catch { /* prompts siguen sin stack */ }
-    const stackRule = stackConstraintPrompt(taskStack);
+    // Node greenfield with empty deps must forbid require()/external packages —
+    // a 1.5B model emits `require('uuid')` otherwise (farmacia-live-6).
+    let nodeZeroDeps = false;
+    if (taskStack === 'node' || taskStack === 'typescript') {
+      try {
+        const pkgRes = await this.mcpManager.executeTool('filesystem', 'read_file', { path: 'package.json' }) as { content?: string };
+        const pkg = JSON.parse(pkgRes?.content ?? '{}') as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+        nodeZeroDeps = !Object.keys(pkg.dependencies ?? {}).length && !Object.keys(pkg.devDependencies ?? {}).length;
+      } catch {
+        nodeZeroDeps = true;   // no manifest yet: greenfield node ⇒ zero deps by construction
+      }
+    }
+    const stackRule = stackConstraintPrompt(taskStack, { nodeZeroDeps });
     const exportsSection = await this._exportedSymbolsSection().catch(() => '');
 
     try {
@@ -2088,9 +2100,16 @@ export class MainPanel {
               (smallModel ? ' Reduce scope to a minimal module of 20-30 lines with only the basic exports the task requires — shorter is better than truncated.' : '');
             content = await generateCode(provider, retryPrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
             if (isLikelyTruncated(content, targetRel)) {
-              this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue truncado tras el reintento — diff descartado para no proponer código roto.` });
-              discardReason = `\`${targetRel}\` llegó truncado dos veces`;
-              continue;
+              // Small model + NEW file truncated twice: a minimal compilable skeleton
+              // keeps the pipeline unblocked (the diff still goes through review).
+              if (smallModel && before.trim() === '') {
+                content = skeletonCodeFor(task.title, targetRel, taskStack);
+                this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` truncado dos veces — generando skeleton mínimo del stack para no bloquear el pipeline.` });
+              } else {
+                this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue truncado tras el reintento — diff descartado para no proponer código roto.` });
+                discardReason = `\`${targetRel}\` llegó truncado dos veces`;
+                continue;
+              }
             }
           }
           // A +0/-0 diff is noise: the model echoed the file back.  Retry once asking
@@ -2631,7 +2650,11 @@ export class MainPanel {
     const fromWorkspace = systemNodesFromEvidence(evidence);
     const fromCompose = composeServiceNodes(evidence.composeServices);
     const specData = await this.specManager.load();
-    const fromSpec = systemNodesFromSpecText(specData.markdown);
+    // Cloud/infra nodes (s3, lambda, queue, cache…) require real evidence — deps,
+    // IaC or compose — never loose words in the spec prose (farmacia-live-6).
+    const infraEvidence = [...fromWorkspace, ...fromCompose].some(n =>
+      ['storage', 'lambda', 'queue', 'cache', 'container', 'cdn'].includes(n.type));
+    const fromSpec = systemNodesFromSpecText(specData.markdown, { allowInfra: infraEvidence });
     const systemSpecs = mergeSystemNodes(mergeSystemNodes(fromWorkspace, fromCompose), fromSpec);
 
     // 2) Módulos de épica: complemento funcional sin duplicar componentes del sistema.

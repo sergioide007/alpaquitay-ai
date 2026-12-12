@@ -1,4 +1,5 @@
-import { reviewDiff, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isStandardProjectPath, detectTaskStack, deterministicTaskPaths, normalizeTaskPathForStack, stackConstraintPrompt } from '../../../core/harness/AgentReview';
+import { reviewDiff, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isStandardProjectPath, detectTaskStack, deterministicTaskPaths, normalizeTaskPathForStack, stackConstraintPrompt, skeletonCodeFor } from '../../../core/harness/AgentReview';
+import { isLikelyTruncated } from '../../../prompts/codeUtils';
 describe('Review con agentes + techo real', () => {
   it('bloquea secreto en contenido', () => {
     const r = reviewDiff('apps/a.py', '', 'api_key = "AKIA1234567890ABCDEF"', ['apps']);
@@ -141,5 +142,32 @@ describe('planificación determinista de rutas y stack', () => {
     expect(rule).toContain('.js');
     expect(rule).toContain('NEVER generate');
     expect(stackConstraintPrompt(null)).toBe('');
+  });
+});
+
+describe('skeleton fallback y constraint zero-deps', () => {
+  it('skeletonCodeFor genera un módulo ESM válido y mínimo para Node', () => {
+    const code = skeletonCodeFor('Crear el módulo principal en src/index.js para Sistema de farmacia online', 'src/index.js', 'node');
+    expect(code).toContain('export function');
+    expect(code.split('\n').length).toBeLessThanOrEqual(20);
+    expect(code).not.toContain('require(');
+    expect(code).toContain('Farmacia');   // dominio de la tarea en los exports
+    expect(isLikelyTruncated(code, 'src/index.js')).toBe(false);
+  });
+
+  it('skeletonCodeFor respeta el stack de la extensión cuando no hay stack', () => {
+    expect(skeletonCodeFor('Crear servicio de pagos', 'src/app.py', null)).toContain('def ');
+    expect(skeletonCodeFor('Crear servicio de pagos', 'Main.java', null)).toContain('class ');
+    expect(skeletonCodeFor('Crear servicio de pagos', 'main.go', null)).toContain('func ');
+  });
+
+  it('stackConstraintPrompt prohíbe require() y paquetes externos sin deps', () => {
+    const rule = stackConstraintPrompt('node', { nodeZeroDeps: true });
+    expect(rule).toContain('NEVER use require()');
+    expect(rule).toContain('node:crypto');
+    expect(rule).toContain('uuid');
+    // con dependencias instaladas la regla no aplica
+    expect(stackConstraintPrompt('node')).not.toContain('require()');
+    expect(stackConstraintPrompt('python', { nodeZeroDeps: true })).not.toContain('require()');
   });
 });

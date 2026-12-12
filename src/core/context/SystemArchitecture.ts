@@ -264,12 +264,17 @@ const SPEC_RULES: Array<[RegExp, ArchNodeType, string]> = [
   [/\barchivos?\b|uploads?|adjuntos/,    'storage',  'File Storage'],
 ];
 
-export function systemNodesFromSpecText(text: string): SystemNodeSpec[] {
+/** Infra/cloud node types that prose alone must never create — they need real
+ *  evidence (deps, IaC files, compose services) from the workspace scan. */
+const SPEC_INFRA_TYPES = new Set<ArchNodeType>(['storage', 'lambda', 'queue', 'cache', 'container', 'cdn']);
+
+export function systemNodesFromSpecText(text: string, opts: { allowInfra?: boolean } = {}): SystemNodeSpec[] {
   const t = norm(text.toLowerCase());
   const out: SystemNodeSpec[] = [];
   const types = new Set<ArchNodeType>();
   for (const [re, type, name] of SPEC_RULES) {
     if (!re.test(t)) { continue; }
+    if (!opts.allowInfra && SPEC_INFRA_TYPES.has(type)) { continue; }
     // Las reglas concretas van primero: el genérico ('Cache', 'Database'...) cede.
     if (GENERIC_NAMES.has(name.toLowerCase()) && types.has(type)) { continue; }
     types.add(type);

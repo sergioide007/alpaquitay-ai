@@ -105,7 +105,7 @@ describe('SystemArchitecture — arquitectura del sistema (no solo épicas)', ()
         '## Epic: Tiempo real',
         '- [ ] Notificaciones por WebSocket y correo email'
       ].join('\n');
-      const nodes = systemNodesFromSpecText(spec);
+      const nodes = systemNodesFromSpecText(spec, { allowInfra: true });
       const map = new Map(nodes.map(n => [n.type, n.name]));
       expect(map.get('auth')).toBe('Auth (JWT/OAuth)');
       expect(map.get('db')).toBe('PostgreSQL');
@@ -114,8 +114,27 @@ describe('SystemArchitecture — arquitectura del sistema (no solo épicas)', ()
       expect(names(nodes)).toContain('Notifications Service');
     });
 
+    it('sin evidencia de infra, la prosa del spec no crea nodos cloud (bug s3 Object Storage)', () => {
+      const spec = [
+        '## Epic: Pagos y delivery',
+        '- [ ] Implementar pagos con entrega a domicilio usando almacenamiento de objetos y colas de mensajes',
+        '- [ ] Desplegar functions serverless en docker'
+      ].join('\n');
+      const nodes = systemNodesFromSpecText(spec);
+      const types = nodes.map(n => n.type);
+      expect(types).not.toContain('storage');
+      expect(types).not.toContain('queue');
+      expect(types).not.toContain('cache');
+      expect(types).not.toContain('lambda');
+      expect(types).not.toContain('container');
+      expect(names(nodes)).not.toContain('Object Storage (S3)');
+      // Con evidencia real (deps/IaC/compose) los mismos nodos sí aparecen.
+      const withInfra = systemNodesFromSpecText(spec, { allowInfra: true });
+      expect(withInfra.map(n => n.type)).toContain('storage');
+    });
+
     it('detecta frontend y API REST declarados en el spec', () => {
-      const nodes = systemNodesFromSpecText('SPA en React con backend REST y despliegue en docker');
+      const nodes = systemNodesFromSpecText('SPA en React con backend REST y despliegue en docker', { allowInfra: true });
       expect(names(nodes)).toContain('React SPA');
       expect(names(nodes)).toContain('REST API');
       expect(names(nodes)).toContain('Infrastructure (IaC)');

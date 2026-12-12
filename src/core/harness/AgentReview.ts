@@ -121,14 +121,19 @@ export function normalizeTaskPathForStack(relPath: string, stack: TaskStackKey |
 }
 
 /** Prompt fragment that pins the planner/generator to the detected stack. */
-export function stackConstraintPrompt(stack: TaskStackKey | null): string {
+export function stackConstraintPrompt(stack: TaskStackKey | null, opts: { nodeZeroDeps?: boolean } = {}): string {
   if (!stack) { return ''; }
   const profile = STACK_PROFILES[stack];
   const foreign = (Object.keys(STACK_PROFILES) as TaskStackKey[])
     .filter(k => k !== stack)
     .map(k => STACK_PROFILES[k].label)
     .join(', ');
-  return `Target stack is ${profile.label}. ONLY create or edit files with these extensions: ${profile.allowedExts.map(e => `.${e}`).join(' ')}. NEVER generate ${foreign} files.`;
+  let rule = `Target stack is ${profile.label}. ONLY create or edit files with these extensions: ${profile.allowedExts.map(e => `.${e}`).join(' ')}. NEVER generate ${foreign} files.`;
+  // A 1.5B model reaches for require('uuid') even in an empty-deps ESM project.
+  if ((stack === 'node' || stack === 'typescript') && opts.nodeZeroDeps) {
+    rule += ' Use ONLY built-in Node.js modules (node:crypto, node:fs, node:path) and ES module syntax (export function ...). NEVER use require() or external npm packages like uuid, express, or mongoose.';
+  }
+  return rule;
 }
 
 const MANIFEST_TASK_RE = /\b(package\.json|tsconfig(?:\.[\w-]+)?\.json|jsconfig\.json|pyproject\.toml|requirements(?:-[\w.]+)?\.txt|setup\.(?:py|cfg)|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|go\.mod|go\.sum|cargo\.toml|cargo\.lock|[\w.-]+\.(?:csproj|sln|fsproj)|readme(?:\.[a-z0-9]+)?|makefile|dockerfile|docker-compose[\w.-]*|\.gitignore|\.gitattributes|\.editorconfig|license[\w.-]*)\b/i;
@@ -168,6 +173,59 @@ export function deterministicTaskPaths(title: string, stack: TaskStackKey | null
     return [TEST_DEFAULT_PATHS[stack]];
   }
   return [];
+}
+
+// ── Skeleton fallback for small models ────────────────────────────────────────
+// When a 1.5B model truncates twice on a NEW file, aborting leaves the project
+// without its entrypoint (SPEC-002 blocked the whole pipeline).  A tiny,
+// compilable skeleton keeps the flow moving; the user still reviews the diff.
+
+const SKELETON_STOPWORDS = new Set([
+  'crear', 'create', 'implement', 'implementar', 'añadir', 'add', 'el', 'la', 'los', 'las',
+  'de', 'del', 'en', 'para', 'con', 'sin', 'una', 'un', 'the', 'a', 'an', 'and', 'or',
+  'modulo', 'module', 'archivo', 'file', 'funciones', 'functions', 'base', 'principal',
+  'mínimo', 'minimo', 'minimal', 'main', 'src', 'servicios', 'services',
+  'index', 'app', 'sistema', 'system', 'online', 'proyecto', 'project', 'servicio',
+  'service', 'codigo', 'code', 'datos', 'data', 'usuario', 'user', 'test', 'tests',
+  'spec', 'task', 'tarea', 'nuevo', 'new', 'javascript', 'typescript', 'python', 'java',
+]);
+
+/** Best-effort domain noun from the task title, used to name skeleton exports. */
+export function skeletonDomain(title: string): string {
+  const words = (title.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').match(/[a-z]{4,}/g)) ?? [];
+  const pick = words.find(w => !SKELETON_STOPWORDS.has(w)) ?? 'item';
+  return pick.charAt(0).toUpperCase() + pick.slice(1);
+}
+
+const EXT_TO_STACK: Record<string, TaskStackKey> = {
+  js: 'node', mjs: 'node', cjs: 'node', jsx: 'node', ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
+  py: 'python', pyi: 'python', java: 'java', go: 'go', cs: 'dotnet', rs: 'rust', php: 'php',
+};
+
+/** Minimal compilable module (≤ ~15 lines) for the active stack, domain-flavoured. */
+export function skeletonCodeFor(title: string, relPath: string, stack: TaskStackKey | null): string {
+  const ext = relPath.split('.').pop()?.toLowerCase() ?? 'js';
+  const key = stack ?? EXT_TO_STACK[ext] ?? 'node';
+  const d = skeletonDomain(title);
+  const dl = d.toLowerCase();
+  switch (key) {
+    case 'typescript':
+      return `export function create${d}(input: unknown): Record<string, unknown> {\n  return { ...(input as object ?? {}) };\n}\n\nexport function validate${d}(input: unknown): boolean {\n  return input != null;\n}\n\nexport function list${d}s(): unknown[] {\n  return [];\n}\n`;
+    case 'python':
+      return `def create_${dl}(data):\n    return dict(data or {})\n\n\ndef validate_${dl}(data):\n    return data is not None\n\n\ndef list_${dl}s():\n    return []\n`;
+    case 'java':
+      return `public class ${d}Service {\n    public static Object create(Object input) {\n        return input;\n    }\n\n    public static boolean validate(Object input) {\n        return input != null;\n    }\n}\n`;
+    case 'go':
+      return `package main\n\nfunc Create${d}(input interface{}) interface{} {\n\treturn input\n}\n\nfunc Validate${d}(input interface{}) bool {\n\treturn input != nil\n}\n`;
+    case 'dotnet':
+      return `public static class ${d}Service\n{\n    public static object Create(object input) => input;\n\n    public static bool Validate(object input) => input is not null;\n}\n`;
+    case 'rust':
+      return `pub fn create_${dl}(input: &str) -> String {\n    input.to_string()\n}\n\npub fn validate_${dl}(input: &str) -> bool {\n    !input.is_empty()\n}\n`;
+    case 'php':
+      return `<?php\n\nfunction create_${dl}($input) {\n    return $input;\n}\n\nfunction validate_${dl}($input) {\n    return $input !== null;\n}\n`;
+    default:
+      return `export function create${d}(input) {\n  return { ...(input ?? {}) };\n}\n\nexport function validate${d}(input) {\n  return input != null;\n}\n\nexport function list${d}s() {\n  return [];\n}\n`;
+  }
 }
 
 export function reviewDiff(relPath: string, before: string, after: string, sources: string[], opts: { allowRewrite?: boolean } = {}): ReviewReport {

@@ -8,6 +8,7 @@ import { MCPManager } from '../../../mcp/MCPManager';
 import { FilesystemMCP } from '../../../mcp/FilesystemMCP';
 import { WorkspaceFingerprinter } from '../../../core/context/WorkspaceFingerprinter';
 import { HierarchicalMemory } from '../../../core/HierarchicalMemory';
+import { isLikelyTruncated } from '../../../prompts/codeUtils';
 
 const POM = '<project><dependencies><dependency><groupId>org.springframework.boot</groupId></dependency></dependencies></project>';
 const PKG = JSON.stringify({ name: 'farmacia', scripts: { build: 'node --check index.js', test: 'node --test' } });
@@ -229,8 +230,12 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(t.posts.some(p => p.type === 'file-change' && p.path === 'src/same.js')).toBe(false);
   });
 
-  it('descarta un diff truncado y limpia el estado: chat-done + tarjeta a Todo', async () => {
+  it('descarta un diff truncado en archivo existente y limpia el estado: chat-done + tarjeta a Todo', async () => {
     const t = await build(() => ok, 'npm');
+    // Existing file: the skeleton fallback only applies to NEW files, so the
+    // double-truncation discard path is still exercised here.
+    fs.mkdirSync(path.join(t.root, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(t.root, 'src', 'index.js'), 'export function main() {\n  return 1;\n}\n');
     const truncated = 'export function foo() {\n  return 1;\n';   // unbalanced brace, twice
     const provider = {
       type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
@@ -264,7 +269,9 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     const after = (await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-001');
     expect(after?.status).toBe('todo');
     expect(after?.done).toBe(false);
-    expect(fs.existsSync(path.join(t.root, 'src', 'index.js'))).toBe(false);
+    // The existing file was never touched: no pending diff, no write.
+    expect(fs.readFileSync(path.join(t.root, 'src', 'index.js'), 'utf-8'))
+      .toBe('export function main() {\n  return 1;\n}\n');
   });
 
   it('planifica package.json de forma determinista desde el título, sin LLM (farmacia-live-3)', async () => {
@@ -383,6 +390,32 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(genPrompt).toContain('node:assert/strict');
     expect(genPrompt).toContain('maximum 25 lines total');
     expect(t.panel._memory.get('config', 'pending-diff:tests/app.test.js')).toBeDefined();
+  });
+
+  it('small + archivo nuevo truncado dos veces ⇒ propone skeleton mínimo en vez de abortar', async () => {
+    const t = await build(() => ok, 'npm');
+    fs.writeFileSync(path.join(t.root, 'src', 'app.js'), 'export function main() {\n  return 1;\n}\n');
+    const truncated = 'export function farmacia() {\n  const pedidos = [];\n  for (const p of pedidos) {\n';
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      chat: jest.fn().mockResolvedValue({ content: 'src/index.js', model: 'x' }),
+      complete: jest.fn().mockResolvedValue(truncated),
+    };
+    Object.assign(t.panel, {
+      aiManager: { getActive: () => provider },
+      _contextBuilder: { getMasterPrompt: async () => '' },
+      _workspaceTree: async () => '',
+    });
+    const task = { id: 'SPEC-002', title: 'Crear el módulo principal en src/index.js para Sistema de farmacia online', epicTitle: 'Base', done: false, status: 'in-progress' };
+    await t.panel._startTaskWork(task as never);
+    await settle();
+    // No abort: a compilable skeleton was proposed for review instead.
+    expect(t.posts.some(p => p.type === 'task-work-abort')).toBe(false);
+    expect(t.posts.some(p => p.type === 'task-work-review')).toBe(true);
+    const pending = JSON.parse(t.panel._memory.get('config', 'pending-diff:src/index.js').value);
+    expect(pending.after).toContain('export function');
+    expect(pending.after).toContain('Farmacia');
+    expect(isLikelyTruncated(pending.after, 'src/index.js')).toBe(false);
   });
 
   it('reports an unknown task instead of failing silently', async () => {
