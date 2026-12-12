@@ -8,6 +8,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.15.1] — 2026-12-12
+
+### Fixed (usuarios con API key propia: Claude, OpenAI, Gemini y compatibles)
+- Los modelos cloud `mini`/`nano` (gpt-4o-mini, gpt-5-mini, o4-mini…) ya no reciben el tratamiento de modelos locales de 1.5B.
+- La generación de archivos ya no está limitada a 2048 tokens fuera de los modelos pequeños; respeta "Max output tokens".
+- El archivo existente se envía completo (antes se cortaba en 2500 caracteres y se pedía reescribirlo entero).
+- Las heurísticas de revisión (símbolos, import del test) solo bloquean en modelos locales o pequeños; corregidos falsos positivos (Date, Map, métodos de clase, `__dirname` en TypeScript, `.cjs`, tests colocados, `conftest.py`).
+- Se bloquea cualquier diff con marcadores de privacidad (`[EMAIL_0]`, `[IP_0]`, `[SECRET_0]`) en lugar de los valores reales.
+- El bloqueo de stack, las rutas forzadas y la plantilla de servidor HTTP quedan reservados a modelos pequeños.
+- La auto-reparación solo toca archivos escritos por la tarea o mencionados en el error.
+
 ## [3.15.0] — 2026-12-12
 
 ### Added

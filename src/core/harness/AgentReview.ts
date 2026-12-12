@@ -184,9 +184,9 @@ function normalizeManifestName(name: string): string {
  */
 export function deterministicTaskPaths(title: string, stack: TaskStackKey | null): string[] {
   const manifest = title.match(MANIFEST_TASK_RE);
-  if (manifest) { return [normalizeManifestName(manifest[1])]; }
+  if (manifest && !(manifest[1].toLowerCase() === 'license' && manifest[1] !== 'LICENSE')) { return [normalizeManifestName(manifest[1])]; }
   const explicit = title.match(EXPLICIT_PATH_RE);
-  if (explicit) { return [explicit[1]]; }
+  if (explicit && !/\.js\//i.test(explicit[1])) { return [explicit[1]]; }
   if (isTestTaskTitle(title) && stack && TEST_DEFAULT_PATHS[stack]) {
     return [TEST_DEFAULT_PATHS[stack]];
   }
@@ -384,7 +384,10 @@ const TEST_CASE_RE = /\b(?:test|it)\s*\(/;
 const JAVA_TEST_CASE_RE = /@(?:Test|ParameterizedTest|RepeatedTest)\b|\bpublic\s+void\s+test[A-Z]\w*\s*\(/;
 const PY_TEST_CASE_RE = /\bdef\s+test_\w+\s*\(/;
 const GO_TEST_CASE_RE = /\bfunc\s+Test\w+\s*\(/;
-const SRC_IMPORT_RE = /(?:from|require\()\s*['"][^'"]*\bsrc\//;
+// The module under test: relative (colocated or ../lib), a path alias, or anything under src/.
+const SRC_IMPORT_RE = /(?:from|require\(|import\()\s*['"](?:\.{1,2}\/|@\/|~\/|[^'"]*\bsrc\/)/;
+/** Unrestored privacy placeholders: writing them would corrupt real emails, IPs or keys in the file. */
+const REDACTION_RE = /\[(?:SECRET|EMAIL|CC|SSN|NATIONAL_ID|IP|IBAN|DOB|MRN|PHONE)_\d+\]/g;
 const ENTRYPOINT_RE = /(?:^|\/)(?:index|main|app|server|cli)\.[mc]?[jt]sx?$/i;
 const JAVA_ENTRYPOINT_FILE_RE = /(?:^|\/)(?:main|app|application|server|cli|[A-Za-z0-9]+Application)\.java$/i;
 const JAVA_MAIN_METHOD_RE = /\b(?:public\s+)?(?:static\s+)?void\s+main\s*\(/;
@@ -414,6 +417,11 @@ const JS_GLOBALS = new Set([
   'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI',
   'structuredClone', 'TextEncoder', 'TextDecoder', 'URLSearchParams',
   'AbortController', 'AbortSignal', 'crypto', 'performance', 'navigator',
+  'Date', 'Map', 'Set', 'WeakMap', 'WeakSet', 'Array', 'Object', 'String', 'Number', 'Boolean', 'Symbol',
+  'BigInt', 'RegExp', 'Proxy', 'Reflect', 'Intl', 'Atomics', 'ArrayBuffer', 'SharedArrayBuffer', 'DataView',
+  'Uint8Array', 'Int8Array', 'Uint16Array', 'Int16Array', 'Uint32Array', 'Int32Array', 'Float32Array',
+  'Float64Array', 'Headers', 'Request', 'Response', 'FormData', 'Blob', 'File', 'Event', 'EventTarget',
+  'WebSocket', 'Worker', 'window', 'document', 'localStorage', 'sessionStorage', 'alert', 'atob', 'btoa',
 ]);
 
 function stripJsNoise(code: string): string {
@@ -461,7 +469,11 @@ function collectDeclaredIds(code: string): Set<string> {
   for (const m of code.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)/g)) { declared.add(m[1]); }
   for (const m of code.matchAll(/\(([^()]*)\)\s*=>/g)) { addParams(m[1]); }
   for (const m of code.matchAll(/\b(?:catch|for|if|while|switch)\s*\(([^()]*)\)/g)) { addParams(m[1]); }
-  for (const m of code.matchAll(/\b[A-Za-z_$][\w$]*\s*\(([^()]*)\)\s*\{/g)) { addParams(m[1]); }
+  // Method definitions: `name(params): Type {` declares both the name and the params.
+  for (const m of code.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(([^()]*)\)\s*(?::\s*[^{=;()]+)?\{/g)) {
+    declared.add(m[1]);
+    addParams(m[2]);
+  }
   return declared;
 }
 
@@ -473,8 +485,10 @@ const isUpperSnake = (id: string) => /^[A-Z][A-Z0-9_]+$/.test(id) && (id.include
  * calls `id(`, member bases `id.`).  Returns up to 5 names.
  */
 export function undeclaredIdentifiers(code: string): string[] {
-  const clean = maskNonRefs(stripJsNoise(code));
-  const declared = collectDeclaredIds(clean);
+  const stripped = stripJsNoise(code);
+  const clean = maskNonRefs(stripped);
+  // Declarations are read before masking: `(res: Response)` must not lose `res` as if it were an object key.
+  const declared = collectDeclaredIds(stripped);
   const missing = new Set<string>();
   for (const m of clean.matchAll(/[A-Za-z_$][\w$]*/g)) {
     const id = m[0];
@@ -691,15 +705,21 @@ const ENTRYPOINT_SYMBOL_ANALYZERS: Partial<Record<TaskStackKey, {
   },
 };
 
-export function reviewDiff(relPath: string, before: string, after: string, sources: string[], opts: { allowRewrite?: boolean; nodeEsm?: boolean } = {}): ReviewReport {
+export function reviewDiff(relPath: string, before: string, after: string, sources: string[], opts: { allowRewrite?: boolean; nodeEsm?: boolean; strict?: boolean } = {}): ReviewReport {
   const findings: ReviewFinding[] = [];
+  // Regex heuristics block only for small local models (default); for capable models they inform, never block.
+  const heuristic: ReviewFinding['level'] = opts.strict === false ? 'warn' : 'block';
   if (/\.env$|\.pem$|\.key$|id_rsa/i.test(relPath)) {
     findings.push({ level: 'block', rule: 'seguridad', detail: `ruta protegida: ${relPath}` });
   }
   const relNorm = relPath.replace(/\\/g, '/');
   const isJsFile = /\.[mc]?[jt]sx?$/i.test(relNorm);
-  const hasCjs = isJsFile && CJS_TOKEN_RE.test(after);
-  const hasEsm = isJsFile && ESM_TOKEN_RE.test(after);
+  // TypeScript compiles imports + __dirname just fine and .cjs is CommonJS by definition.
+  const esmCandidate = /\.(?:js|mjs|jsx)$/i.test(relNorm);
+  let cjsScan = esmCandidate ? stripJsNoise(after) : '';
+  if (/\bcreateRequire\s*\(/.test(cjsScan)) { cjsScan = cjsScan.replace(/\brequire\s*\(/g, '('); }
+  const hasCjs = esmCandidate && CJS_TOKEN_RE.test(cjsScan);
+  const hasEsm = esmCandidate && ESM_TOKEN_RE.test(after);
   if (hasEsm && hasCjs) {
     findings.push({ level: 'block', rule: 'esm/cjs', detail: 'mezcla sintaxis ES Modules (import/export) y CommonJS (require/__dirname): elige una sola' });
   } else if (opts.nodeEsm && hasCjs) {
@@ -714,13 +734,13 @@ export function reviewDiff(relPath: string, before: string, after: string, sourc
       findings.push({ level: 'block', rule: 'tests', detail: 'archivo de test sin casos test()/it(): no prueba nada' });
     }
     if (!SRC_IMPORT_RE.test(after)) {
-      findings.push({ level: 'block', rule: 'tests', detail: 'el test no importa desde src/: debe probar el módulo real' });
+      findings.push({ level: heuristic, rule: 'tests', detail: 'el test no importa desde src/ ni por ruta relativa: debe probar el módulo real' });
     }
-  } else if (isJavaTestFile(relNorm)) {
+  } else if (isJavaTestFile(relNorm) && /(?:Test|Tests|TestCase|IT|\.test)\.java$/.test(relNorm)) {
     if (!JAVA_TEST_CASE_RE.test(after)) {
       findings.push({ level: 'block', rule: 'tests', detail: 'archivo de test Java sin anotación @Test: no prueba nada' });
     }
-  } else if (/\.py$/i.test(relNorm) && isTestFilePath(relNorm)) {
+  } else if (SNAKE_TEST_FILE_RE.test(relNorm) && /\.py$/i.test(relNorm)) {   // not conftest.py / __init__.py
     if (!PY_TEST_CASE_RE.test(after)) {
       findings.push({ level: 'block', rule: 'tests', detail: 'archivo de test Python sin funciones test_*: no prueba nada' });
     }
@@ -737,6 +757,9 @@ export function reviewDiff(relPath: string, before: string, after: string, sourc
     findings.push({ level: 'block', rule: 'alcance', detail: `fuera de fuentes evidenciadas (${sources.join(',')})` });
   }
   const afterLines = after.split('\n');
+  if ((after.match(REDACTION_RE) ?? []).some(p => !before.includes(p))) {
+    findings.push({ level: 'block', rule: 'redaccion', detail: 'el modelo devolvió marcadores de privacidad ([EMAIL_0], [IP_0], [SECRET_0]…) en lugar de los valores reales' });
+  }
   if (SECRET_RE.test(after)) {
     findings.push({ level: 'block', rule: 'secretos', detail: 'posible secreto en el contenido (api-key/password/token)' });
   }
@@ -751,7 +774,7 @@ export function reviewDiff(relPath: string, before: string, after: string, sourc
   for (const analyzer of Object.values(ENTRYPOINT_SYMBOL_ANALYZERS)) {
     if (analyzer && analyzer.matches(relNorm, after)) {
       for (const id of analyzer.analyze(after)) {
-        findings.push({ level: 'block', rule: 'simbolos', detail: `Símbolo no declarado ni importado: ${id}` });
+        findings.push({ level: heuristic, rule: 'simbolos', detail: `Símbolo no declarado ni importado: ${id}` });
       }
       break;
     }

@@ -20,7 +20,11 @@ const SMALL_MODEL_PATTERNS = [
   /\bqwen.*1[._]?5b/i,
 ];
 
+const CLOUD_MODEL_RE = /(^|\/)(gpt-(?!oss)|chatgpt|o\d(-|$)|claude|gemini)/i;
+
 export function isSmallModel(modelName: string): boolean {
+  // "mini"/"nano" cloud models (gpt-5-mini, o4-mini…) are frontier-grade: never treat them as 1.5B local models.
+  if (CLOUD_MODEL_RE.test(modelName)) { return false; }
   return SMALL_MODEL_PATTERNS.some(re => re.test(modelName));
 }
 
