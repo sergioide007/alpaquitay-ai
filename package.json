@@ -444,7 +444,7 @@
         },
         "alpaquitay-ai.localEngine.maxNewTokens": {
           "type": "number",
-          "default": 1024,
+          "default": 2048,
           "minimum": 64,
           "maximum": 4096,
           "description": "Maximo de tokens nuevos por generacion local."

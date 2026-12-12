@@ -1886,7 +1886,7 @@ export class MainPanel {
           (specStateSection ? `\n\n${specStateSection.trim()}` : '');
 
         try {
-          const content = await generateCode(provider, codePrompt, filePath, description, language, { maxTokens: 1024 }, activeModelName);
+          const content = await generateCode(provider, codePrompt, filePath, description, language, { maxTokens: 2048 }, activeModelName);
           const rel = nodePath.isAbsolute(filePath) ? nodePath.relative(this.workspaceRoot, filePath) : filePath;
           // Experto: diff-first (FABLE-5 B). No se escribe directo: se guarda pendiente
           // y se muestra el diff. `si aplicar` lo escribe con checkpoint.
