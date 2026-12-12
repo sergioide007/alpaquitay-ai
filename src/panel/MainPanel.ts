@@ -1569,11 +1569,34 @@ export class MainPanel {
 
       try {
         const code = await generateCode(provider, fixPrompt, fp, taskContext, langOf(fp), { maxTokens: 2048 }, modelName);
-        if (code.length > 30) {
-          await writeFile(abs, code, 'utf-8');
-          await this._formatGeneratedFile(abs);
-          fixed.push(fp);
+        if (code.length <= 30) { continue; }
+        // Guardrails: a repair write must be complete, path-safe, secret-free and
+        // non-destructive — same bar as a reviewed diff, minus the scope check
+        // (the file was already vetted when it entered the candidate list).
+        const rel = nodePath.isAbsolute(fp) ? nodePath.relative(this.workspaceRoot, fp) : fp;
+        const relPosix = rel.replace(/\\/g, '/');
+        const pathGuard = guardWrite(relPosix);
+        const reject = (reason: string) => {
+          this._post({ type: 'chat-chunk', content: `\n(!)  Reparación descartada en \`${relPosix}\`: ${reason}` });
+          logDecision(this.mcpManager, `repair-denied:${relPosix}`, {
+            route: 'code', lane: 'build', confidence: 1, reasons: [reason], needsConfirm: false, chip: 'reparación',
+          }, {}).catch(() => { });
+        };
+        if (pathGuard.verdict === 'deny') { reject(pathGuard.reason); continue; }
+        if (isLikelyTruncated(code, fp)) { reject('salida truncada (llaves/paréntesis sin cerrar)'); continue; }
+        const repairReview = reviewDiff(relPosix, currentCode, code, []);
+        if (!repairReview.pass) {
+          reject(repairReview.findings.filter(f => f.level === 'block').map(f => `${f.rule}: ${f.detail}`).join('; '));
+          continue;
         }
+        await writeFile(abs, code, 'utf-8');
+        await this._formatGeneratedFile(abs);
+        fixed.push(fp);
+        const repairDiff = unifiedDiff(relPosix, currentCode, code);
+        thoughtStream.fileChange(`repair:${taskContext.slice(0, 40)}`, relPosix, 'applied', repairDiff.diff, repairDiff.added, repairDiff.removed);
+        logDecision(this.mcpManager, `repair-applied:${relPosix}`, {
+          route: 'code', lane: 'build', confidence: 1, reasons: ['auto-repair tras build/test fallido'], needsConfirm: false, chip: 'reparación',
+        }, {}).catch(() => { });
       } catch { /* skip — leave file as-is */ }
     }
     return fixed;
@@ -1673,7 +1696,7 @@ export class MainPanel {
     commands: PlatformContract['commands'],
     taskContext = ''
   ): Promise<QualityEvidence> {
-    let evidence = await this._runBuildAndTests(taskId, writtenFiles, commands);
+    const evidence = await this._runBuildAndTests(taskId, writtenFiles, commands);
     const failed = evidence.build.status === 'failed' || evidence.tests.status === 'failed';
     const provider = this.aiManager.getActive();
     if (!failed || !provider) { return evidence; }

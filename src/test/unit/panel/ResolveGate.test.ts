@@ -174,6 +174,42 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(t.posts.some(p => p.type === 'task-work-done' && p.taskId === 'SPEC-001')).toBe(true);
   });
 
+  it('_fixBuildErrors rechaza una reparación truncada', async () => {
+    const t = await build(() => ok, 'npm');
+    fs.mkdirSync(path.join(t.root, 'src'), { recursive: true });
+    const target = path.join(t.root, 'src', 'broken.js');
+    const original = 'function broken() {\n  return 1;\n}\n';
+    fs.writeFileSync(target, original);
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      // unbalanced braces: the model answer was cut by the token limit
+      complete: jest.fn().mockResolvedValue('function broken() {\n  return 2;\n  if (x) {\n'),
+    };
+    const fixed = await t.panel._fixBuildErrors(provider as never, 'm', 'ctx', ['src/broken.js'], 'SyntaxError in broken.js');
+    await settle();
+    expect(fixed).toEqual([]);
+    expect(fs.readFileSync(target, 'utf-8')).toBe(original);
+    const decisions = fs.readFileSync(path.join(t.root, '.alpaquitay/decisions.jsonl'), 'utf-8');
+    expect(decisions).toContain('repair-denied:src/broken.js');
+  });
+
+  it('_fixBuildErrors rechaza una reparación con secreto', async () => {
+    const t = await build(() => ok, 'npm');
+    fs.mkdirSync(path.join(t.root, 'src'), { recursive: true });
+    const target = path.join(t.root, 'src', 'keys.js');
+    const original = 'function getKey() {\n  return "none";\n}\nmodule.exports = { getKey };\n';
+    fs.writeFileSync(target, original);
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      complete: jest.fn().mockResolvedValue(
+        'const aws = "AKIAIOSFODNN7EXAMPLE";\nfunction getKey() {\n  return aws;\n}\nmodule.exports = { getKey };\n'
+      ),
+    };
+    const fixed = await t.panel._fixBuildErrors(provider as never, 'm', 'ctx', ['src/keys.js'], 'error in keys.js');
+    expect(fixed).toEqual([]);
+    expect(fs.readFileSync(target, 'utf-8')).toBe(original);
+  });
+
   it('reports an unknown task instead of failing silently', async () => {
     const t = await build(() => ok);
     await t.panel._handleResolveGate('SPEC-099');
