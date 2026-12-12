@@ -64,6 +64,112 @@ export function shouldRedirectToTestFile(title: string, relPath: string): boolea
   return isTestTaskTitle(title) && !isTestFilePath(relPath) && !isRootProjectFile(relPath);
 }
 
+// ── Stack-aware path planning ─────────────────────────────────────────────────
+// Small models drift across languages (a Node project suddenly gets .java files).
+// The stack is detected once per task from the contract/fingerprint/spec and then
+// constrains both the planner prompt and every LLM-proposed path.
+
+export type TaskStackKey = 'node' | 'typescript' | 'python' | 'java' | 'go' | 'dotnet' | 'rust' | 'php';
+
+interface StackProfile { label: string; codeExt: string; allowedExts: string[]; }
+
+const STACK_PROFILES: Record<TaskStackKey, StackProfile> = {
+  node:       { label: 'Node.js',   codeExt: 'js',   allowedExts: ['js', 'mjs', 'cjs', 'json', 'md', 'markdown', 'txt', 'html', 'css', 'yml', 'yaml', 'toml', 'sql', 'sh'] },
+  typescript: { label: 'TypeScript', codeExt: 'ts',  allowedExts: ['ts', 'tsx', 'mts', 'cts', 'js', 'mjs', 'cjs', 'json', 'md', 'markdown', 'txt', 'html', 'css', 'yml', 'yaml', 'toml'] },
+  python:     { label: 'Python',    codeExt: 'py',   allowedExts: ['py', 'pyi', 'toml', 'txt', 'md', 'cfg', 'ini', 'yml', 'yaml', 'json', 'sql', 'sh'] },
+  java:       { label: 'Java',      codeExt: 'java', allowedExts: ['java', 'xml', 'json', 'md', 'properties', 'gradle', 'kts', 'yml', 'yaml', 'txt'] },
+  go:         { label: 'Go',        codeExt: 'go',   allowedExts: ['go', 'mod', 'sum', 'md', 'yml', 'yaml', 'json', 'txt', 'sql'] },
+  dotnet:     { label: '.NET/C#',   codeExt: 'cs',   allowedExts: ['cs', 'csproj', 'sln', 'json', 'md', 'config', 'yml', 'yaml', 'txt', 'xml'] },
+  rust:       { label: 'Rust',      codeExt: 'rs',   allowedExts: ['rs', 'toml', 'lock', 'md', 'yml', 'yaml', 'json', 'txt'] },
+  php:        { label: 'PHP',       codeExt: 'php',  allowedExts: ['php', 'json', 'md', 'xml', 'yml', 'yaml', 'txt', 'sql', 'html', 'css', 'js'] },
+};
+
+/** Every extension that counts as "code of some language" — the drift surface. */
+const CODE_EXTS = new Set([
+  'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'mts', 'cts', 'java', 'py', 'pyi', 'go',
+  'rs', 'cs', 'php', 'rb', 'kt', 'kts', 'swift', 'c', 'cc', 'cpp', 'h', 'hpp', 'scala', 'ex', 'exs', 'lua',
+]);
+
+const STACK_KEYWORDS: Array<[TaskStackKey, RegExp]> = [
+  ['typescript', /\btypescript\b|\.tsx?\b/i],
+  ['node', /\b(node\.?js|javascript|npm|pnpm|yarn|express|nestjs|react|vue|angular|next\.?js|deno)\b/i],
+  ['python', /\b(python|django|fastapi|flask|pytest|pip|poetry|unittest)\b/i],
+  ['java', /\b(spring|maven|mvnw?|gradle|kotlin|ktor)\b|(?<![a-z])java(?!script|\.)/i],
+  ['go', /\b(golang|\bgo\b|gin-gonic|gorilla|fiber)\b/i],
+  ['dotnet', /\b(c#|\.net|dotnet|asp\.net|entity framework|blazor|xunit|nunit)\b/i],
+  ['rust', /\b(rust|cargo|actix|axum|tokio)\b/i],
+  ['php', /\b(php|laravel|symfony|composer)\b/i],
+];
+
+/** First confident stack signal wins; null means "no constraint" (unknown stack). */
+export function detectTaskStack(...signals: Array<string | null | undefined>): TaskStackKey | null {
+  for (const [key, re] of STACK_KEYWORDS) {
+    for (const s of signals) {
+      if (s && re.test(s)) { return key; }
+    }
+  }
+  return null;
+}
+
+/** Rewrites a foreign-language code extension to the active stack's extension. */
+export function normalizeTaskPathForStack(relPath: string, stack: TaskStackKey | null): string {
+  if (!stack) { return relPath; }
+  const profile = STACK_PROFILES[stack];
+  const ext = relPath.split('.').pop()?.toLowerCase() ?? '';
+  if (!CODE_EXTS.has(ext) || profile.allowedExts.includes(ext)) { return relPath; }
+  return relPath.replace(/\.[^./\\]+$/, `.${profile.codeExt}`);
+}
+
+/** Prompt fragment that pins the planner/generator to the detected stack. */
+export function stackConstraintPrompt(stack: TaskStackKey | null): string {
+  if (!stack) { return ''; }
+  const profile = STACK_PROFILES[stack];
+  const foreign = (Object.keys(STACK_PROFILES) as TaskStackKey[])
+    .filter(k => k !== stack)
+    .map(k => STACK_PROFILES[k].label)
+    .join(', ');
+  return `Target stack is ${profile.label}. ONLY create or edit files with these extensions: ${profile.allowedExts.map(e => `.${e}`).join(' ')}. NEVER generate ${foreign} files.`;
+}
+
+const MANIFEST_TASK_RE = /\b(package\.json|tsconfig(?:\.[\w-]+)?\.json|jsconfig\.json|pyproject\.toml|requirements(?:-[\w.]+)?\.txt|setup\.(?:py|cfg)|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|go\.mod|go\.sum|cargo\.toml|cargo\.lock|[\w.-]+\.(?:csproj|sln|fsproj)|readme(?:\.[a-z0-9]+)?|makefile|dockerfile|docker-compose[\w.-]*|\.gitignore|\.gitattributes|\.editorconfig|license[\w.-]*)\b/i;
+const EXPLICIT_PATH_RE = /\b((?:[\w.@-]+\/)+[\w.@-]+\.\w{1,8})\b/;
+
+const TEST_DEFAULT_PATHS: Record<TaskStackKey, string> = {
+  node: 'tests/app.test.js',
+  typescript: 'tests/app.test.ts',
+  python: 'tests/test_app.py',
+  java: 'src/test/java/AppTest.java',
+  go: 'app_test.go',
+  dotnet: 'tests/AppTests.cs',
+  rust: 'tests/app_test.rs',
+  php: 'tests/AppTest.php',
+};
+
+function normalizeManifestName(name: string): string {
+  const n = name.toLowerCase();
+  if (n === 'readme') { return 'README.md'; }
+  if (n === 'makefile') { return 'Makefile'; }
+  if (n === 'dockerfile') { return 'Dockerfile'; }
+  return name;
+}
+
+/**
+ * Deterministic file plan for tasks that name their target: a manifest/doc in the
+ * title always wins ("Crear package.json…" must never become src/index.js), then an
+ * explicit path, then the canonical test file for test-intent tasks.  Returns []
+ * when the task gives no anchor and the LLM planner should decide.
+ */
+export function deterministicTaskPaths(title: string, stack: TaskStackKey | null): string[] {
+  const manifest = title.match(MANIFEST_TASK_RE);
+  if (manifest) { return [normalizeManifestName(manifest[1])]; }
+  const explicit = title.match(EXPLICIT_PATH_RE);
+  if (explicit) { return [explicit[1]]; }
+  if (isTestTaskTitle(title) && stack && TEST_DEFAULT_PATHS[stack]) {
+    return [TEST_DEFAULT_PATHS[stack]];
+  }
+  return [];
+}
+
 export function reviewDiff(relPath: string, before: string, after: string, sources: string[], opts: { allowRewrite?: boolean } = {}): ReviewReport {
   const findings: ReviewFinding[] = [];
   if (/\.env$|\.pem$|\.key$|id_rsa/i.test(relPath)) {

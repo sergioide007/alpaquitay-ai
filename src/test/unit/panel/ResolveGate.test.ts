@@ -255,6 +255,77 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(fs.existsSync(path.join(t.root, 'src', 'index.js'))).toBe(false);
   });
 
+  it('planifica package.json de forma determinista desde el título, sin LLM (farmacia-live-3)', async () => {
+    const t = await build(() => ok, 'npm');
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      chat: jest.fn().mockResolvedValue({ content: 'src/index.js', model: 'x' }),  // el bug: el planificador alucinaba otra ruta
+      complete: jest.fn().mockResolvedValue('{\n  "name": "farmacia",\n  "type": "module",\n  "scripts": { "build": "node --test", "test": "node --test" }\n}\n'),
+    };
+    Object.assign(t.panel, {
+      aiManager: { getActive: () => provider },
+      _contextBuilder: { getMasterPrompt: async () => '' },
+      _workspaceTree: async () => '',
+    });
+    const task = { id: 'SPEC-001', title: 'Crear package.json con comandos "build" (`node --test`) y "test" ejecutables', epicTitle: 'Base', done: false, status: 'in-progress' };
+    await t.panel._startTaskWork(task as never);
+    await settle();
+    expect(t.panel._memory.get('config', 'pending-diff:package.json')).toBeDefined();
+    expect(t.panel._memory.get('config', 'pending-diff:src/index.js')).toBeUndefined();
+    expect(provider.chat).not.toHaveBeenCalled();   // ruta forzada: el planificador ni se consulta
+    expect(t.posts.some(p => p.type === 'task-work-review')).toBe(true);
+  });
+
+  it('planifica README.md de forma determinista y normaliza .java → .js en stack Node', async () => {
+    const t = await build(() => ok, 'npm');
+    fs.writeFileSync(path.join(t.root, 'src', 'app.js'), 'export function main() {\n  return 1;\n}\n');
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      chat: jest.fn().mockResolvedValue({ content: 'src/main/java/FlujoDeExtremoAExtremo.java\n', model: 'x' }),
+      complete: jest.fn()
+        .mockResolvedValueOnce('# Farmacia online\n\nSistema con pagos y delivery.\n')
+        .mockResolvedValue('export function flujo() {\n  return 42;\n}\n'),
+    };
+    Object.assign(t.panel, {
+      aiManager: { getActive: () => provider },
+      _contextBuilder: { getMasterPrompt: async () => '' },
+      _workspaceTree: async () => '',
+    });
+    await t.panel._startTaskWork({ id: 'SPEC-004', title: 'Redactar el README con el objetivo, el stack y cómo ejecutar build y tests', epicTitle: 'Calidad', done: false, status: 'in-progress' } as never);
+    await t.panel._startTaskWork({ id: 'SPEC-006', title: 'Implementar el primer flujo completo de farmacia', epicTitle: 'Funcionalidad', done: false, status: 'in-progress' } as never);
+    await settle();
+    expect(t.panel._memory.get('config', 'pending-diff:README.md')).toBeDefined();
+    expect(t.panel._memory.get('config', 'pending-diff:tests/README.test.md')).toBeUndefined();
+    // Deriva de lenguaje corregida: el .java propuesto se reescribe a .js del stack Node.
+    expect(t.panel._memory.get('config', 'pending-diff:src/main/java/FlujoDeExtremoAExtremo.js')).toBeDefined();
+    expect(t.panel._memory.get('config', 'pending-diff:src/main/java/FlujoDeExtremoAExtremo.java')).toBeUndefined();
+  });
+
+  it('descarta automáticamente un diff +0/-0 en lugar de pedir aplicarlo', async () => {
+    const t = await build(() => ok, 'npm');
+    const existing = 'export function main() {\n  return 42;\n}\n';
+    fs.mkdirSync(path.join(t.root, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(t.root, 'src', 'index.js'), existing);
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      chat: jest.fn(),
+      complete: jest.fn().mockResolvedValue(existing),   // el modelo devuelve el archivo idéntico
+    };
+    Object.assign(t.panel, {
+      aiManager: { getActive: () => provider },
+      _contextBuilder: { getMasterPrompt: async () => '' },
+      _workspaceTree: async () => '',
+    });
+    const task = { id: 'SPEC-003', title: 'Mejorar src/index.js con la lógica principal', epicTitle: 'Funcionalidad', done: false, status: 'in-progress' };
+    await t.panel._startTaskWork(task as never);
+    await settle();
+    expect(chat(t.posts)).toContain('diff vacío descartado');
+    expect(t.panel._memory.get('config', 'pending-diff:src/index.js')).toBeUndefined();
+    expect(t.posts.some(p => p.type === 'task-work-review')).toBe(false);
+    expect(t.posts.some(p => p.type === 'chat-done')).toBe(true);
+    expect((await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-003')?.status).toBe('todo');
+  });
+
   it('reports an unknown task instead of failing silently', async () => {
     const t = await build(() => ok);
     await t.panel._handleResolveGate('SPEC-099');

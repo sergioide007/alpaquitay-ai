@@ -1,4 +1,4 @@
-import { reviewDiff, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isStandardProjectPath } from '../../../core/harness/AgentReview';
+import { reviewDiff, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isStandardProjectPath, detectTaskStack, deterministicTaskPaths, normalizeTaskPathForStack, stackConstraintPrompt } from '../../../core/harness/AgentReview';
 describe('Review con agentes + techo real', () => {
   it('bloquea secreto en contenido', () => {
     const r = reviewDiff('apps/a.py', '', 'api_key = "AKIA1234567890ABCDEF"', ['apps']);
@@ -83,5 +83,63 @@ describe('Review con agentes + techo real', () => {
   it('techo roto bloquea Build', () => {
     expect(debtBlocksBuild({ version: 1, score: 120, ceiling: 100, events: [] })).toBe(true);
     expect(debtBlocksBuild({ version: 1, score: 20, ceiling: 100, events: [] })).toBe(false);
+  });
+});
+
+describe('planificación determinista de rutas y stack', () => {
+  it('detecta el stack desde contrato, fingerprint o spec', () => {
+    expect(detectTaskStack('Node.js (detectado)')).toBe('node');
+    expect(detectTaskStack('JavaScript', 'npm')).toBe('node');
+    expect(detectTaskStack('TypeScript')).toBe('typescript');
+    expect(detectTaskStack('Python (detectado)')).toBe('python');
+    expect(detectTaskStack('Java + Maven')).toBe('java');
+    expect(detectTaskStack('javascript no es java')).toBe('node');
+    expect(detectTaskStack(undefined, null, '')).toBeNull();
+  });
+
+  it('fuerza el manifiesto nombrado en el título sin LLM (bug farmacia-live-3)', () => {
+    expect(deterministicTaskPaths(
+      'Crear package.json con comandos "build" (`node --test`) y "test" ejecutables', 'node'))
+      .toEqual(['package.json']);
+    expect(deterministicTaskPaths('Redactar el README con el objetivo, el stack y cómo ejecutar build y tests', 'node'))
+      .toEqual(['README.md']);
+    expect(deterministicTaskPaths('Crear tsconfig.json estricto', 'typescript')).toEqual(['tsconfig.json']);
+    expect(deterministicTaskPaths('Crear pyproject.toml con pytest', 'python')).toEqual(['pyproject.toml']);
+    expect(deterministicTaskPaths('Crear go.mod del servicio', 'go')).toEqual(['go.mod']);
+    expect(deterministicTaskPaths('Crear pom.xml para maven', 'java')).toEqual(['pom.xml']);
+  });
+
+  it('fuerza rutas explícitas y el archivo de test canónico', () => {
+    expect(deterministicTaskPaths('Crear el módulo principal en src/index.js con las funciones base', 'node'))
+      .toEqual(['src/index.js']);
+    expect(deterministicTaskPaths('Implementar el flujo en src/app.py', 'python')).toEqual(['src/app.py']);
+    expect(deterministicTaskPaths('Cubrir el flujo con tests unitarios', 'node')).toEqual(['tests/app.test.js']);
+    expect(deterministicTaskPaths('Cubrir el flujo con tests unitarios', 'typescript')).toEqual(['tests/app.test.ts']);
+    expect(deterministicTaskPaths('Cubrir el flujo con tests unitarios', 'python')).toEqual(['tests/test_app.py']);
+    // sin ancla ni stack: el planificador LLM decide
+    expect(deterministicTaskPaths('Implementar el primer flujo completo de farmacia', 'node')).toEqual([]);
+    expect(deterministicTaskPaths('Cubrir tests', null)).toEqual([]);
+  });
+
+  it('normaliza extensiones ajenas al stack activo (deriva JS → Java)', () => {
+    expect(normalizeTaskPathForStack('src/main/java/FlujoDeExtremoAExtremo.java', 'node'))
+      .toBe('src/main/java/FlujoDeExtremoAExtremo.js');
+    expect(normalizeTaskPathForStack('src/services/pagos.py', 'node')).toBe('src/services/pagos.js');
+    expect(normalizeTaskPathForStack('src/Foo.java', 'node')).toBe('src/Foo.js');
+    // archivos del stack y no-código quedan intactos
+    expect(normalizeTaskPathForStack('src/index.js', 'node')).toBe('src/index.js');
+    expect(normalizeTaskPathForStack('package.json', 'node')).toBe('package.json');
+    expect(normalizeTaskPathForStack('README.md', 'node')).toBe('README.md');
+    expect(normalizeTaskPathForStack('src/app.py', 'python')).toBe('src/app.py');
+    expect(normalizeTaskPathForStack('src/app.py', null)).toBe('src/app.py');
+    expect(normalizeTaskPathForStack('src/App.cs', 'java')).toBe('src/App.java');
+  });
+
+  it('stackConstraintPrompt nombra el stack y las extensiones permitidas', () => {
+    const rule = stackConstraintPrompt('node');
+    expect(rule).toContain('Node.js');
+    expect(rule).toContain('.js');
+    expect(rule).toContain('NEVER generate');
+    expect(stackConstraintPrompt(null)).toBe('');
   });
 });

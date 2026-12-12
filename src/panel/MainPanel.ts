@@ -26,7 +26,7 @@ import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform
 import { onboard } from '../core/platform/Onboard';
 import { IdeaInbox } from '../core/reception/IdeaInbox';
 import { unifiedDiff, diffMarkdown } from '../core/harness/FileDiff';
-import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile } from '../core/harness/AgentReview';
+import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, type TaskStackKey } from '../core/harness/AgentReview';
 import { guardWrite } from '../core/harness/PolicyGuard';
 import { logDecision } from '../core/harness/DecisionLog';
 import { DocsController } from '../documents/DocsController';
@@ -1294,6 +1294,32 @@ export class MainPanel {
     } catch { return ''; }
   }
 
+  // Exported symbols of existing source files, so later tasks import real modules
+  // instead of inventing MyClass/YourClass.  Best-effort: empty string on any failure.
+  private async _exportedSymbolsSection(): Promise<string> {
+    try {
+      const uris = await vscode.workspace.findFiles(
+        '**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,py,java,go,rs,cs,php}',
+        '**/{node_modules,.git,.alpaquitay,dist,out,build,coverage}/**',
+        8
+      );
+      const lines: string[] = [];
+      for (const u of uris.slice(0, 6)) {
+        const rel = nodePath.relative(this.workspaceRoot, u.fsPath).replace(/\\/g, '/');
+        try {
+          const res = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content?: string };
+          const content = (res?.content ?? '').slice(0, 2500);
+          const names = [...content.matchAll(
+            /(?:export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z_$][\w$]*)|module\.exports\.\s*([A-Za-z_$][\w$]*)|exports\.([A-Za-z_$][\w$]*)|^\s*def\s+([A-Za-z_]\w*)|^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)|(?:public|internal|private|protected)\s+(?:static\s+|async\s+|override\s+|virtual\s+)*[\w<>[\],.?]+\s+([A-Za-z_]\w*)\s*\()/gm
+          )].map(m => m.slice(1).find(Boolean)).filter((x): x is string => !!x);
+          const uniq = [...new Set(names)].slice(0, 8);
+          if (uniq.length) { lines.push(`- ${rel}: ${uniq.join(', ')}`); }
+        } catch { /* unreadable file — skip */ }
+      }
+      return lines.length ? `Existing exports (import these instead of inventing new classes):\n${lines.join('\n')}` : '';
+    } catch { return ''; }
+  }
+
   // Returns true when the workspace has no meaningful files beyond spec.md / dotfiles.
   private _isEmptyWorkspace(tree: string): boolean {
     const meaningful = tree.split('\n')
@@ -1860,8 +1886,16 @@ export class MainPanel {
     // Stack context for generated files (README/docs especially): a 1.5B model
     // invents a stack otherwise.  Built once from fingerprint + platform contract.
     let stackSection = '';
+    let taskStack: TaskStackKey | null = null;
     try {
       const contract = pathFingerprint ? await readPlatformContract(this.mcpManager, pathFingerprint) : null;
+      taskStack = detectTaskStack(
+        contract?.stack,
+        specData.markdown.slice(0, 4000),
+        pathFingerprint?.frameworks.join(' '),
+        pathFingerprint?.languages.map(l => l.name).join(' '),
+        pathFingerprint?.pkgManager === 'unknown' ? null : pathFingerprint?.pkgManager,
+      );
       const projectTitle = (specData.markdown.match(/^#\s+Spec:\s*(.+)$/m)?.[1] ?? '').trim();
       const stackLabel = pathFingerprint?.frameworks?.[0] ?? contract?.stack ?? '';
       const cmds = contract?.commands;
@@ -1873,6 +1907,8 @@ export class MainPanel {
       ].filter(Boolean);
       if (parts.length) { stackSection = `Project context: ${parts.join(' · ')}\n`; }
     } catch { /* prompts siguen sin stack */ }
+    const stackRule = stackConstraintPrompt(taskStack);
+    const exportsSection = await this._exportedSymbolsSection().catch(() => '');
 
     try {
       const activeModelName = provider.modelName;
@@ -1882,6 +1918,11 @@ export class MainPanel {
       // -- Phase 0a: Extract explicit paths from task title + epic context -------
       // Handles spec annotations like "archivo src/feature/Service.ts" or backtick refs.
       let filePaths = this._extractPathHints(`${task.title}\n${epicContext}`);
+      // A task that names its target ("Crear package.json…", "src/index.js", test
+      // intent) is planned deterministically — a 1.5B planner once answered
+      // "src/index.js" for a package.json task and the manifest never existed.
+      const forcedPaths = deterministicTaskPaths(task.title, taskStack);
+      if (forcedPaths.length > 0) { filePaths = forcedPaths; }
 
       // Mutating skills are not auto-run here: the inline path below is the single
       // transaction that guarantees preview -> approval -> apply -> quality gate.
@@ -1900,12 +1941,14 @@ export class MainPanel {
           ? `Task: "${task.title}"\n` +
           (tree ? `Existing files:\n${tree}\n` : '') +
           `Source path rule: ${pathRule}\n` +
+          (stackRule ? `${stackRule}\n` : '') +
           `Give ONE workspace-relative file path to create or modify. No placeholders. Output only the path, nothing else.`
           : `${correction ? 'Fix' : 'Implement'}: ${task.title}\n\n` +
           treeSection +
           `Task context:\n${epicContext}\n\n` +
           specStateSection +
           (correction ? `Problem to fix: ${correction}\n\n` : '') +
+          (stackRule ? `${stackRule}\n\n` : '') +
           `List the relative file paths to create or modify (one per line).\n` +
           `If no path is specified, infer a reasonable workspace-relative path from the existing structure and source folders above. If none are evidenced, use the workspace root. Never use placeholders or invent src/.\n` +
           `Output ONLY the paths, no explanations, no markdown.`;
@@ -1936,6 +1979,11 @@ export class MainPanel {
       filePaths = filePaths.map(p => resolveSourceDirPlaceholder(p, pathFingerprint?.sourceDirs ?? []));
       const rejectedPaths = filePaths.filter(p => toWorkspaceRelative(p, this.workspaceRoot) === null);
       filePaths = [...new Set(filePaths.map(p => toWorkspaceRelative(p, this.workspaceRoot)).filter((p): p is string => p !== null))];
+      // Language drift guard: a Node project must never get .java/.py files.  Foreign
+      // code extensions are rewritten to the active stack's extension in place.
+      if (taskStack) {
+        filePaths = filePaths.map(p => normalizeTaskPathForStack(p, taskStack));
+      }
       if (rejectedPaths.length) {
         this._post({ type: 'chat-chunk', content: `\nRutas fuera del proyecto descartadas: ${rejectedPaths.map(p => `\`${p}\``).join(', ')}` });
       }
@@ -2007,6 +2055,8 @@ export class MainPanel {
           `Purpose: ${task.title.slice(0, 120)}` +
           (correction ? `\nFix: ${correction}` : '') +
           (stackSection ? `\n${stackSection}` : '') +
+          (stackRule ? `\n${stackRule}` : '') +
+          (exportsSection ? `\n${exportsSection}` : '') +
           existingSection +
           `\nOutput ONLY the raw ${language} code. First line must be code, not prose.` +
           ` Keep the implementation concise (under 65 lines), self-contained, with no boilerplate comments, and ensure every bracket and brace is closed.` +
@@ -2019,6 +2069,8 @@ export class MainPanel {
           (correction ? `\nFix: ${correction}` : '') +
           `\nSpec context: ${epicContext.slice(0, 400)}` +
           (stackSection ? `\n\n${stackSection.trim()}` : '') +
+          (stackRule ? `\n\n${stackRule}` : '') +
+          (exportsSection ? `\n\n${exportsSection.trim()}` : '') +
           existingSection +
           (specStateSection ? `\n\n${specStateSection.trim()}` : '');
 
@@ -2031,6 +2083,31 @@ export class MainPanel {
             content = await generateCode(provider, retryPrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
             if (isLikelyTruncated(content, targetRel)) {
               this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue truncado tras el reintento — diff descartado para no proponer código roto.` });
+              continue;
+            }
+          }
+          // A +0/-0 diff is noise: the model echoed the file back.  Retry once asking
+          // for the actual new functionality; if it still changes nothing, discard it
+          // instead of asking the user to apply an empty diff.
+          let fd = unifiedDiff(targetRel, before, content);
+          const emptyDiff = (fd.added === 0 && fd.removed === 0) ||
+            (before.trim() !== '' && content.trim() === before.trim());
+          if (emptyDiff) {
+            this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` no tendría cambios (+0/-0) — reintentando pidiendo la funcionalidad nueva...` });
+            content = await generateCode(
+              provider,
+              `${codePrompt}\n\nThe file already exists with EXACTLY this content. Add the NEW functionality required by the task — do not repeat the existing code unchanged.`,
+              targetRel, description, language, { maxTokens: 2048 }, activeModelName
+            );
+            if (isLikelyTruncated(content, targetRel)) {
+              this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` llegó truncado en el reintento — diff descartado.` });
+              continue;
+            }
+            fd = unifiedDiff(targetRel, before, content);
+            const stillEmpty = (fd.added === 0 && fd.removed === 0) ||
+              (before.trim() !== '' && content.trim() === before.trim());
+            if (stillEmpty) {
+              this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue sin cambios tras el reintento — diff vacío descartado.` });
               continue;
             }
           }
@@ -2053,12 +2130,24 @@ export class MainPanel {
           await this._memory.save().catch(() => { });
           written.push(targetRel);
           this._memory.extractFromCode(targetRel, content, language);
-          const fd = unifiedDiff(targetRel, before, content);
           thoughtStream.fileChange(task.id, targetRel, 'proposed', fd.diff, fd.added, fd.removed);
           const preview = fd.diff.split('\n').slice(0, 25).join('\n');
           this._post({ type: 'chat-chunk', content: `\n**Cambio propuesto en \`${targetRel}\` (+${fd.added}/-${fd.removed})**\n\`\`\`diff\n${preview}\n\`\`\`\nRevisa el diff en Cambios. Usa **Revisar y aplicar** para ejecutar las comprobaciones o **Descartar cambios** para rechazarlo.` });
         } catch (e) {
           this._post({ type: 'chat-chunk', content: `\n(!)  No se pudo escribir \`${filePath}\`: ${e}` });
+        }
+      }
+
+      // The task named package.json but nothing produced it: without the manifest
+      // the fingerprinter stays 'unknown' and the DoD gate can never verify.
+      if (/\bpackage\.json\b/i.test(task.title) && !written.includes('package.json')) {
+        let onDisk = false;
+        try {
+          await this.mcpManager.executeTool('filesystem', 'read_file', { path: 'package.json' });
+          onDisk = true;
+        } catch { /* absent */ }
+        if (!onDisk) {
+          this._post({ type: 'chat-chunk', content: `\n(!)  Advertencia: la tarea menciona \`package.json\` pero no se generó — sin manifiesto, \`onboard\` no detectará el gestor de paquetes y el DoD quedará bloqueado.` });
         }
       }
 
@@ -2526,14 +2615,20 @@ export class MainPanel {
     const fromSpec = systemNodesFromSpecText(specData.markdown);
     const systemSpecs = mergeSystemNodes(mergeSystemNodes(fromWorkspace, fromCompose), fromSpec);
 
-    // 2) Módulos de épica: complemento funcional sin duplicar componentes del sistema
+    // 2) Módulos de épica: complemento funcional sin duplicar componentes del sistema.
+    //    "## Epic:" headings are plan scaffolding, not services — strip the prefix,
+    //    drop generic scaffold epics and untyped ones (they would all become "svc").
+    const SCAFFOLD_EPIC_RE = /^(base|project foundation|foundation|quality|calidad|verification|verificaci[oó]n|scope|alcance|baseline|l[ií]nea base|core functionality|funcionalidad principal|funcionalidad|main|principal|general|entrega|delivery|setup|configuraci[oó]n|config)(\b|\s|$)/i;
     const systemTypes = new Set(systemSpecs.map(n => n.type));
     const epics = [...new Set(specData.tasks.map(t => t.epicTitle))];
     const moduleSpecs: SystemNodeSpec[] = [];
-    for (const epic of epics) {
+    for (const rawEpic of epics) {
       if (moduleSpecs.length >= MAX_EPIC_MODULES) { break; }
+      const epic = rawEpic.replace(/^epic:\s*/i, '').trim();
+      if (!epic || SCAFFOLD_EPIC_RE.test(epic)) { continue; }
       const type = epicNodeType(epic);
-      if (type !== 'service' && systemTypes.has(type)) { continue; }
+      if (type === 'service') { continue; }
+      if (systemTypes.has(type)) { continue; }
       systemTypes.add(type);
       moduleSpecs.push({ type, name: epic, source: 'epic' });
     }
