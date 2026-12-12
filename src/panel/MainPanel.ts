@@ -1570,6 +1570,8 @@ export class MainPanel {
       try {
         const code = await generateCode(provider, fixPrompt, fp, taskContext, langOf(fp), { maxTokens: 2048 }, modelName);
         if (code.length <= 30) { continue; }
+        // A repair that changes nothing is not a repair: skip the write and the audit noise.
+        if (code.trim() === currentCode.trim()) { continue; }
         // Guardrails: a repair write must be complete, path-safe, secret-free and
         // non-destructive — same bar as a reviewed diff, minus the scope check
         // (the file was already vetted when it entered the candidate list).
@@ -2007,6 +2009,7 @@ export class MainPanel {
           (stackSection ? `\n${stackSection}` : '') +
           existingSection +
           `\nOutput ONLY the raw ${language} code. First line must be code, not prose.` +
+          ` Keep the implementation concise (under 65 lines), self-contained, with no boilerplate comments, and ensure every bracket and brace is closed.` +
           (before.trim() !== '' ? ' Output the COMPLETE updated file.' : '')
           : `${masterPrompt}\n\n` +
           `## NOW GENERATE:\n` +
@@ -2023,7 +2026,8 @@ export class MainPanel {
           let content = await generateCode(provider, codePrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
           if (isLikelyTruncated(content, targetRel)) {
             this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` llegó truncado — reintentando pidiendo el archivo completo...` });
-            const retryPrompt = `${codePrompt}\n\nWARNING: the previous answer was TRUNCATED mid-file (unbalanced braces, parens or strings). Output the COMPLETE file again — compact but with every block, brace, string and statement properly closed. Do not stop early.`;
+            const retryPrompt = `${codePrompt}\n\nWARNING: the previous answer was TRUNCATED mid-file (unbalanced braces, parens or strings). Output the COMPLETE file again — compact but with every block, brace, string and statement properly closed. Do not stop early.` +
+              (smallModel ? ' Keep it under 65 lines, self-contained, no boilerplate comments.' : '');
             content = await generateCode(provider, retryPrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
             if (isLikelyTruncated(content, targetRel)) {
               this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue truncado tras el reintento — diff descartado para no proponer código roto.` });
@@ -2075,6 +2079,12 @@ export class MainPanel {
         this._post({ type: 'chat-done', model: planModel });
       } else {
         this._post({ type: 'chat-chunk', content: `\n\n(!)  No se pudieron escribir los archivos. Verifica que el workspace este abierto y sea accesible.` });
+        // Every file was discarded (truncation, guard, error): nothing is pending,
+        // so the card goes back to Todo instead of sitting in-progress forever.
+        this.specManager.setBoardStatus(task.id, 'todo');
+        const taskRef = specData.tasks.find(t => t.id === task.id);
+        if (taskRef) { taskRef.done = false; taskRef.status = 'todo'; }
+        this._post({ type: 'spec-data', data: specData });
         this._post({ type: 'chat-done', model: planModel });
       }
 
@@ -2095,6 +2105,9 @@ export class MainPanel {
         taskId: task.id,
         error: msg
       });
+      // chat-done clears the "AI is building… Watch progress" state in the webview;
+      // without it an early failure leaves the banner stuck forever.
+      this._post({ type: 'chat-done', model: provider.modelName });
     }
   }
 
@@ -2179,6 +2192,7 @@ export class MainPanel {
       return (
         `## Epic: Base del proyecto — ${domain}\n` +
         `- [ ] Crear ${plan.manifest} con comandos "build" (\`${plan.build}\`) y "test" (\`${plan.test}\`) ejecutables${scaffold}\n` +
+        `- [ ] Crear el módulo principal en ${plan.entry} con las funciones base de ${domain}\n` +
         `- [ ] Crear la estructura ${plan.label} en ${plan.sourceDir}/\n` +
         `- [ ] Redactar el README con el objetivo, el stack y cómo ejecutar build y tests\n\n` +
         `## Epic: Funcionalidad principal — ${domain}\n` +

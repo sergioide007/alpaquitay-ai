@@ -216,6 +216,8 @@ export interface GreenfieldStack {
   scaffold: string[];
   sourceDir: string;
   testDir: string;
+  /** Entrypoint file the second task must create: small models drift without it. */
+  entry: string;
 }
 
 const STACK_PATTERNS: Array<[GreenfieldStackId, RegExp]> = [
@@ -236,40 +238,41 @@ export function detectGreenfieldStack(request: string): GreenfieldStackId {
 
 const GREENFIELD_STACKS: Record<GreenfieldStackId, GreenfieldStack> = {
   node: {
-    id: 'node', label: 'Node.js + TypeScript', manifest: 'package.json',
-    build: 'tsc', test: 'node --test',
-    scaffold: ['tsconfig.json (outDir "dist")', 'tests/*.test.js'],
-    sourceDir: 'src', testDir: 'tests',
+    id: 'node', label: 'Node.js', manifest: 'package.json',
+    // Zero-dependency golden path: plain JS + node:test, runnable before any npm install.
+    build: 'node --test', test: 'node --test',
+    scaffold: ['"type": "module" en package.json', 'tests/*.test.js'],
+    sourceDir: 'src', testDir: 'tests', entry: 'src/index.js',
   },
   python: {
     id: 'python', label: 'Python', manifest: 'pyproject.toml + requirements.txt',
     build: 'python -m build', test: 'pytest',
     scaffold: ['src/<paquete>/', 'tests/test_*.py'],
-    sourceDir: 'src', testDir: 'tests',
+    sourceDir: 'src', testDir: 'tests', entry: 'src/app.py',
   },
   java: {
     id: 'java', label: 'Java + Maven', manifest: 'pom.xml',
     build: 'mvn -q package', test: 'mvn test',
     scaffold: ['src/main/java', 'src/test/java'],
-    sourceDir: 'src/main/java', testDir: 'src/test/java',
+    sourceDir: 'src/main/java', testDir: 'src/test/java', entry: 'src/main/java/Application.java',
   },
   go: {
     id: 'go', label: 'Go', manifest: 'go.mod',
     build: 'go build ./...', test: 'go test ./...',
     scaffold: [],
-    sourceDir: '.', testDir: '(archivos *_test.go junto al código)',
+    sourceDir: '.', testDir: '(archivos *_test.go junto al código)', entry: 'main.go',
   },
   dotnet: {
     id: 'dotnet', label: '.NET', manifest: '<proyecto>.sln + proyectos .csproj',
     build: 'dotnet build', test: 'dotnet test',
     scaffold: ['src/', 'tests/'],
-    sourceDir: 'src', testDir: 'tests',
+    sourceDir: 'src', testDir: 'tests', entry: 'Program.cs',
   },
   rust: {
     id: 'rust', label: 'Rust', manifest: 'Cargo.toml',
     build: 'cargo build', test: 'cargo test',
     scaffold: ['src/main.rs', 'tests/'],
-    sourceDir: 'src', testDir: 'tests',
+    sourceDir: 'src', testDir: 'tests', entry: 'src/main.rs',
   },
 };
 
@@ -350,6 +353,7 @@ export function buildFallbackSpec(request: string, fp: WorkspaceFingerprint | nu
       en
         ? `- [ ] Create ${stack.manifest} with working "build" (\`${stack.build}\`) and "test" (\`${stack.test}\`) commands${scaffold}`
         : `- [ ] Crear ${stack.manifest} con comandos "build" (\`${stack.build}\`) y "test" (\`${stack.test}\`) ejecutables${scaffold}`,
+      en ? `- [ ] Create the main module at ${stack.entry} with the core ${subject} functions` : `- [ ] Crear el módulo principal en ${stack.entry} con las funciones base de ${subject}`,
       en ? `- [ ] Scaffold the ${stack.label} layout under ${stack.sourceDir}/` : `- [ ] Crear la estructura ${stack.label} en ${stack.sourceDir}/`,
       en ? '- [ ] Write the README with the goal, the stack and how to run build and tests' : '- [ ] Redactar el README con el objetivo, el stack y cómo ejecutar build y tests',
       '',

@@ -112,9 +112,12 @@ describe('greenfield stack plan', () => {
       expect(plan.test.length).toBeGreaterThan(0);
       expect(plan.sourceDir.length).toBeGreaterThan(0);
     }
-    expect(greenfieldStackPlan('web app').manifest).toBe('package.json');
-    expect(greenfieldStackPlan('web app').build).toBe('tsc');
-    expect(greenfieldStackPlan('web app').test).toBe('node --test');
+    const node = greenfieldStackPlan('web app');
+    expect(node.manifest).toBe('package.json');
+    // Zero-dependency golden path: runnable before any npm install (no node_modules/tsc).
+    expect(node.build).toBe('node --test');
+    expect(node.test).toBe('node --test');
+    expect(node.entry).toBe('src/index.js');
     expect(greenfieldStackPlan('api python').manifest).toContain('pyproject.toml');
     expect(greenfieldStackPlan('api python').test).toBe('pytest');
   });
@@ -155,8 +158,9 @@ describe('buildFallbackSpec', () => {
     const md = buildFallbackSpec('Sistema de farmacia online con pagos y delivery', empty, 'greenfield');
     expect(validateSpec(md).ok).toBe(true);
     expect(md).toContain('package.json');
-    expect(md).toContain('`tsc`');
     expect(md).toContain('`node --test`');
+    expect(md).not.toContain('`tsc`');
+    expect(md).toContain('src/index.js');   // task 2 anchors the exact entrypoint file
     expect(md).toContain('farmacia');
     const py = buildFallbackSpec('API de reservas en python con fastapi', empty, 'greenfield');
     expect(py).toContain('pyproject.toml');

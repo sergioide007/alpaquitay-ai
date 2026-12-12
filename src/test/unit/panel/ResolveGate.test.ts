@@ -210,6 +210,51 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(fs.readFileSync(target, 'utf-8')).toBe(original);
   });
 
+  it('_fixBuildErrors ignora una reparación que no cambia nada (+0/-0)', async () => {
+    const t = await build(() => ok, 'npm');
+    fs.mkdirSync(path.join(t.root, 'src'), { recursive: true });
+    const target = path.join(t.root, 'src', 'same.js');
+    const original = 'function same() {\n  return 1;\n}\n';
+    fs.writeFileSync(target, original);
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      // a longer but identical-after-sanitize answer would still differ; here the model
+      // returns the file verbatim, so the +0/-0 write must be skipped entirely.
+      complete: jest.fn().mockResolvedValue(original),
+    };
+    const fixed = await t.panel._fixBuildErrors(provider as never, 'm', 'ctx', ['src/same.js'], 'error in same.js');
+    await settle();
+    expect(fixed).toEqual([]);
+    expect(fs.readFileSync(target, 'utf-8')).toBe(original);
+    expect(t.posts.some(p => p.type === 'file-change' && p.path === 'src/same.js')).toBe(false);
+  });
+
+  it('descarta un diff truncado y limpia el estado: chat-done + tarjeta a Todo', async () => {
+    const t = await build(() => ok, 'npm');
+    const truncated = 'export function foo() {\n  return 1;\n';   // unbalanced brace, twice
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      chat: jest.fn().mockResolvedValue({ content: 'src/index.js', model: 'x' }),
+      complete: jest.fn().mockResolvedValue(truncated),
+    };
+    Object.assign(t.panel, {
+      aiManager: { getActive: () => provider },
+      _contextBuilder: { getMasterPrompt: async () => '' },
+      _workspaceTree: async () => '',
+    });
+    const task = { id: 'SPEC-001', title: 'Crear la clase Foo', epicTitle: 'Dominio', done: false, status: 'in-progress' };
+    await t.panel._startTaskWork(task as never);
+    await settle();
+    // The banner state is cleared and nothing is left pending or in-progress.
+    expect(t.posts.some(p => p.type === 'chat-done')).toBe(true);
+    expect(t.posts.some(p => p.type === 'task-work-review')).toBe(false);
+    expect(t.panel._memory.get('config', 'pending-diff:src/index.js')).toBeUndefined();
+    const after = (await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-001');
+    expect(after?.status).toBe('todo');
+    expect(after?.done).toBe(false);
+    expect(fs.existsSync(path.join(t.root, 'src', 'index.js'))).toBe(false);
+  });
+
   it('reports an unknown task instead of failing silently', async () => {
     const t = await build(() => ok);
     await t.panel._handleResolveGate('SPEC-099');
