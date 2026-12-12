@@ -13,7 +13,16 @@ const SECRET_RE = new RegExp([
   /\bgh[pousr]_[A-Za-z0-9]{20,}/.source,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/.source,
 ].join('|'), 'i');
-export function reviewDiff(relPath: string, before: string, after: string, sources: string[]): ReviewReport {
+/** Tasks that explicitly ask to delete/replace content may rewrite a file wholesale. */
+export function allowsRewrite(taskTitle: string | undefined): boolean {
+  return !!taskTitle && /\b(elimin|borr|suprim|quit|reemplaz|reescrib|sobrescrib|delete|remove|replace|rewrite|drop|deprecat|discard)/i.test(taskTitle);
+}
+
+/** Files smaller than this are exempt: regenerating a stub is normal, not destructive. */
+const REWRITE_MIN_LINES = 5;
+const REWRITE_MAX_RATIO = 0.5;
+
+export function reviewDiff(relPath: string, before: string, after: string, sources: string[], opts: { allowRewrite?: boolean } = {}): ReviewReport {
   const findings: ReviewFinding[] = [];
   if (/\.env$|\.pem$|\.key$|id_rsa/i.test(relPath)) {
     findings.push({ level: 'block', rule: 'seguridad', detail: `ruta protegida: ${relPath}` });
@@ -33,6 +42,28 @@ export function reviewDiff(relPath: string, before: string, after: string, sourc
   }
   if (before !== '' && after === before) {
     findings.push({ level: 'warn', rule: 'ruido', detail: 'sin cambios reales: no aporta, descarta con `no`' });
+  }
+  // A full-file regeneration that drops most of the existing content is a destructive
+  // rewrite, not an edit: the model never saw the file.  Block unless the task asked for it.
+  if (before.trim() !== '' && !opts.allowRewrite) {
+    const beforeLines = before.split('\n').map(l => l.trim()).filter(Boolean);
+    if (beforeLines.length >= REWRITE_MIN_LINES) {
+      const kept = new Map<string, number>();
+      for (const l of after.split('\n').map(x => x.trim()).filter(Boolean)) {
+        kept.set(l, (kept.get(l) ?? 0) + 1);
+      }
+      let removed = 0;
+      for (const l of beforeLines) {
+        const c = kept.get(l) ?? 0;
+        if (c > 0) { kept.set(l, c - 1); } else { removed++; }
+      }
+      if (removed / beforeLines.length > REWRITE_MAX_RATIO) {
+        findings.push({
+          level: 'block', rule: 'reescritura',
+          detail: `elimina ${removed} de ${beforeLines.length} líneas existentes (>50%): probable rewrite destructivo, no una edición`,
+        });
+      }
+    }
   }
   if (findings.length === 0) {
     findings.push({ level: 'ok', rule: 'review', detail: 'sin bloqueos: alcance ok, sin secretos, tamano razonable' });

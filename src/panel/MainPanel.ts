@@ -26,7 +26,7 @@ import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform
 import { onboard } from '../core/platform/Onboard';
 import { IdeaInbox } from '../core/reception/IdeaInbox';
 import { unifiedDiff, diffMarkdown } from '../core/harness/FileDiff';
-import { reviewDiff, reviewMarkdown, debtBlocksBuild } from '../core/harness/AgentReview';
+import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite } from '../core/harness/AgentReview';
 import { guardWrite } from '../core/harness/PolicyGuard';
 import { logDecision } from '../core/harness/DecisionLog';
 import { DocsController } from '../documents/DocsController';
@@ -56,7 +56,7 @@ import {
   MAX_EPIC_MODULES
 } from '../core/context/SystemArchitecture';
 
-import { generateCode, isSmallModel, deduplicateSpecTasks, normalizeSpecContent } from '../prompts/codeUtils';
+import { generateCode, isSmallModel, deduplicateSpecTasks, normalizeSpecContent, isLikelyTruncated } from '../prompts/codeUtils';
 import { HierarchicalMemory } from '../core/HierarchicalMemory';
 import { WebviewMessage, ModelOption, TaskStatus, SkillContext, SpecTask, ProviderType, ArchDiagram, ArchDiagramPatch, ArchNode, ArchEdge, ArchNodeType, AIProvider } from '../core/interfaces';
 import { thoughtStream } from '../core/harness/AgentThoughtStream';
@@ -762,7 +762,7 @@ export class MainPanel {
             const current = exists.exists
               ? (await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string }).content
               : '';
-            const rebasedReview = reviewDiff(rel, current, after, fpSources);
+            const rebasedReview = reviewDiff(rel, current, after, fpSources, { allowRewrite: allowsRewrite(pending.taskTitle) });
             this._post({ type: 'chat-chunk', content: reviewMarkdown(rel, rebasedReview) });
             if (!rebasedReview.pass) { blocked++; continue; }
             const newKey = `pending-diff:${rel}`;
@@ -782,7 +782,7 @@ export class MainPanel {
           const v = guardWrite(rel);
           if (v.verdict === 'deny') { this._post({ type: 'chat-chunk', content: `Bloqueado: ${v.reason}` }); blocked++; continue; }
           // Cap.12: review con agente antes de escribir (local, sin LLM).
-          const rev = reviewDiff(rel, before, after, pending.kind === 'document' ? [] : fpSources);
+          const rev = reviewDiff(rel, before, after, pending.kind === 'document' ? [] : fpSources, { allowRewrite: allowsRewrite(pending.taskTitle) });
           this._post({ type: 'chat-chunk', content: reviewMarkdown(rel, rev) });
           if (!rev.pass) { blocked++; logDecision(this.mcpManager, `review-blocked:${rel}`, { route: 'code', lane: 'build', confidence: 1, reasons: rev.findings.map(f => f.detail), needsConfirm: false, chip: '⛔ review' }, {}).catch(() => { }); continue; }
           const exists = await this.mcpManager.executeTool('filesystem', 'file_exists', { path: rel }) as { exists: boolean };
@@ -1870,33 +1870,69 @@ export class MainPanel {
           (correction ? `Fix: ${correction} - ` : '') +
           `${task.title}. Context: ${epicContext.slice(0, 300)}`;
 
+        const rel = nodePath.isAbsolute(filePath) ? nodePath.relative(this.workspaceRoot, filePath) : filePath;
+        let before = '';
+        try {
+          const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string };
+          before = cur.content;
+        } catch { before = ''; }
+
+        // A test/spec task must not overwrite the entrypoint: aim it at a dedicated test file.
+        const relPosix = rel.replace(/\\/g, '/');
+        const isTestTask = /\b(tests?|specs?|pruebas?|cobertura|testear|unitarios?)\b/i.test(task.title);
+        const isTestPath = /(?:^|\/)(tests?|__tests__|spec)\//i.test(relPosix) || /\.(test|spec)\.[a-z0-9]+$/i.test(relPosix);
+        let targetRel = rel;
+        if (isTestTask && !isTestPath) {
+          const m = relPosix.match(/^(.*)\.([A-Za-z0-9]+)$/);
+          if (m) {
+            targetRel = `tests/${nodePath.basename(m[1])}.test.${m[2]}`;
+            before = '';
+            try {
+              const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: targetRel }) as { content: string };
+              before = cur.content;
+            } catch { before = ''; }
+          }
+        }
+
+        // Existing content goes into the prompt (small models included) so the model
+        // edits instead of blindly regenerating — the main cause of destructive rewrites.
+        const existingSection = before.trim() !== ''
+          ? `\nCurrent content of ${targetRel} (PRESERVE existing functionality; output the COMPLETE updated file, modify as little as possible):\n\`\`\`${ext}\n${before.slice(0, 2500)}${before.length > 2500 ? '\n// … (truncated)' : ''}\n\`\`\`\n`
+          : '';
+
         // Small models echo back prompt labels ("Spec context:", "## NOW GENERATE:") as code.
         // Use an ultra-minimal prompt that starts with a direct code instruction.
         const codePrompt = smallModel
-          ? `Write ${language} source code for file: ${filePath}\n` +
+          ? `Write ${language} source code for file: ${targetRel}\n` +
           `Purpose: ${task.title.slice(0, 120)}` +
           (correction ? `\nFix: ${correction}` : '') +
-          `\nOutput ONLY the raw ${language} code. First line must be code, not prose.`
+          existingSection +
+          `\nOutput ONLY the raw ${language} code. First line must be code, not prose.` +
+          (before.trim() !== '' ? ' Output the COMPLETE updated file.' : '')
           : `${masterPrompt}\n\n` +
           `## NOW GENERATE:\n` +
-          `File: ${filePath}\n` +
+          `File: ${targetRel}\n` +
           `Language: ${language}\n` +
           `Expected functional content: ${task.title}` +
           (correction ? `\nFix: ${correction}` : '') +
           `\nSpec context: ${epicContext.slice(0, 400)}` +
+          existingSection +
           (specStateSection ? `\n\n${specStateSection.trim()}` : '');
 
         try {
-          const content = await generateCode(provider, codePrompt, filePath, description, language, { maxTokens: 2048 }, activeModelName);
-          const rel = nodePath.isAbsolute(filePath) ? nodePath.relative(this.workspaceRoot, filePath) : filePath;
+          let content = await generateCode(provider, codePrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
+          if (isLikelyTruncated(content, targetRel)) {
+            this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` llegó truncado — reintentando pidiendo el archivo completo...` });
+            const retryPrompt = `${codePrompt}\n\nWARNING: the previous answer was TRUNCATED mid-file (unbalanced braces, parens or strings). Output the COMPLETE file again — compact but with every block, brace, string and statement properly closed. Do not stop early.`;
+            content = await generateCode(provider, retryPrompt, targetRel, description, language, { maxTokens: 2048 }, activeModelName);
+            if (isLikelyTruncated(content, targetRel)) {
+              this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue truncado tras el reintento — diff descartado para no proponer código roto.` });
+              continue;
+            }
+          }
           // Experto: diff-first (FABLE-5 B). No se escribe directo: se guarda pendiente
           // y se muestra el diff. `si aplicar` lo escribe con checkpoint.
-          let before = '';
-          try {
-            const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string };
-            before = cur.content;
-          } catch { before = ''; }
-          const v = guardWrite(rel);
+          const v = guardWrite(targetRel);
           if (v.verdict === 'deny') {
             this._post({ type: 'chat-chunk', content: `\nBloqueado: ${v.reason}` });
             continue;
@@ -1909,14 +1945,14 @@ export class MainPanel {
             epicTitle: task.epicTitle,
             language,
           };
-          this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', task.id] });
+          this._memory.set('config', `pending-diff:${targetRel}`, JSON.stringify(pending), { tags: ['diff', 'pending', task.id] });
           await this._memory.save().catch(() => { });
-          written.push(filePath);
-          this._memory.extractFromCode(filePath, content, language);
-          const fd = unifiedDiff(rel, before, content);
-          thoughtStream.fileChange(task.id, rel, 'proposed', fd.diff, fd.added, fd.removed);
+          written.push(targetRel);
+          this._memory.extractFromCode(targetRel, content, language);
+          const fd = unifiedDiff(targetRel, before, content);
+          thoughtStream.fileChange(task.id, targetRel, 'proposed', fd.diff, fd.added, fd.removed);
           const preview = fd.diff.split('\n').slice(0, 25).join('\n');
-          this._post({ type: 'chat-chunk', content: `\n**Cambio propuesto en \`${rel}\` (+${fd.added}/-${fd.removed})**\n\`\`\`diff\n${preview}\n\`\`\`\nRevisa el diff en Cambios. Usa **Revisar y aplicar** para ejecutar las comprobaciones o **Descartar cambios** para rechazarlo.` });
+          this._post({ type: 'chat-chunk', content: `\n**Cambio propuesto en \`${targetRel}\` (+${fd.added}/-${fd.removed})**\n\`\`\`diff\n${preview}\n\`\`\`\nRevisa el diff en Cambios. Usa **Revisar y aplicar** para ejecutar las comprobaciones o **Descartar cambios** para rechazarlo.` });
         } catch (e) {
           this._post({ type: 'chat-chunk', content: `\n(!)  No se pudo escribir \`${filePath}\`: ${e}` });
         }

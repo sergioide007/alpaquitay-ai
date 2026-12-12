@@ -377,6 +377,136 @@ function deduplicateRepetitions(text: string): string {
   return result.join('\n');
 }
 
+// ── Truncation detection ────────────────────────────────────────────────────
+// A generation cut by the token limit leaves unbalanced delimiters, an open
+// string/comment or a dangling line continuation.  The harness must not propose
+// that file as a diff: a small model cannot reliably "continue" a partial answer.
+
+const DELIM_EXTS = new Set([
+  'c', 'h', 'cc', 'cpp', 'cxx', 'hpp', 'hh', 'cs', 'java', 'kt', 'kts', 'go', 'rs',
+  'php', 'swift', 'scala', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'jsonc',
+  'vue', 'svelte', 'css', 'scss', 'less', 'graphql', 'proto', 'dart', 'ex', 'exs',
+  'erl', 'hrl', 'hs', 'lhs', 'ml', 'mli', 'lua', 'sol', 'ipynb', 'r', 'jl', 'fs', 'fsx', 'vb',
+  'sh', 'bash', 'zsh', 'ps1',
+]);
+const PY_EXTS = new Set(['py', 'pyi', 'rb', 'pl', 'pm', 'coffee']);
+const HASH_COMMENT_EXTS = new Set([...PY_EXTS, 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'env', 'properties', 'mk', 'makefile', 'dockerfile', 'gitignore', 'editorconfig']);
+const JS_REGEX_EXTS = new Set(['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs']);
+
+interface MaskResult { masked: string; unterminated: boolean }
+
+/**
+ * Blanks out strings, comments and (for JS/TS) regex literals so delimiter
+ * counting never sees braces that live inside them.  `unterminated` reports a
+ * string, template literal, regex or block comment still open at EOF.
+ */
+function maskCode(text: string, opts: { hashComments: boolean; jsRegex: boolean }): MaskResult {
+  const out: string[] = [];
+  const n = text.length;
+  let i = 0;
+  let state: 'code' | 'line' | 'block' | 'str' = 'code';
+  let quote = '';
+  let triple = false;
+  let regexClass = false;
+  let prevSig = '';
+  let tail = '';
+  const blank = (ch: string) => (ch === '\n' || ch === '\r' ? ch : ' ');
+
+  const isRegexAllowed = (): boolean => {
+    if (prevSig === '') { return true; }
+    if ('(=,:;![&|?{}+-*%^~<>'.includes(prevSig)) { return true; }
+    return /(?:^|[^\w$])(?:return|typeof|case|in|of|new|delete|void|throw|else|do|yield|await|instanceof)$/.test(tail);
+  };
+
+  while (i < n) {
+    const c = text[i];
+    const c2 = i + 1 < n ? text[i + 1] : '';
+    const c3 = text.slice(i, i + 3);
+
+    if (state === 'line') {
+      if (c === '\n') { state = 'code'; out.push(c); } else { out.push(' '); }
+      i++; continue;
+    }
+    if (state === 'block') {
+      if (c === '*' && c2 === '/') { out.push(' ', ' '); state = 'code'; i += 2; continue; }
+      out.push(blank(c)); i++; continue;
+    }
+    if (state === 'str') {
+      if (c === '\\') { out.push(' ', blank(c2)); i += 2; continue; }
+      if (triple) {
+        if (c3 === quote.repeat(3)) { out.push(' ', ' ', ' '); state = 'code'; i += 3; continue; }
+        out.push(blank(c)); i++; continue;
+      }
+      if (c === quote) { out.push(' '); state = 'code'; i++; continue; }
+      out.push(blank(c)); i++; continue;
+    }
+
+    if (c === '/' && c2 === '/') { state = 'line'; out.push(' ', ' '); i += 2; continue; }
+    if (c === '/' && c2 === '*') { state = 'block'; out.push(' ', ' '); i += 2; continue; }
+    if (opts.hashComments && c === '#') { state = 'line'; out.push(' '); i++; continue; }
+    if (c === '"' || c === "'" || c === '`') {
+      if ((c === '"' || c === "'") && c3 === c.repeat(3)) { state = 'str'; quote = c; triple = true; out.push(' ', ' ', ' '); i += 3; continue; }
+      state = 'str'; quote = c; triple = false; out.push(' '); i++; continue;
+    }
+    if (opts.jsRegex && c === '/' && isRegexAllowed()) {
+      out.push(' ');
+      i++;
+      regexClass = false;
+      while (i < n) {
+        const rc = text[i];
+        if (rc === '\\') { out.push(' ', blank(text[i + 1] ?? '')); i += 2; continue; }
+        if (rc === '[') { regexClass = true; out.push(' '); i++; continue; }
+        if (rc === ']') { regexClass = false; out.push(' '); i++; continue; }
+        if (rc === '/' && !regexClass) { out.push(' '); i++; break; }
+        if (rc === '\n') { break; }
+        out.push(blank(rc)); i++;
+      }
+      while (i < n && /[a-z]/i.test(text[i])) { out.push(' '); i++; }   // flags
+      prevSig = '/'; tail = (tail + '/').slice(-16);
+      continue;
+    }
+    out.push(c);
+    if (!/\s/.test(c)) { prevSig = c; tail = (tail + c).slice(-16); }
+    i++;
+  }
+  return { masked: out.join(''), unterminated: state !== 'code' };
+}
+
+/**
+ * True when `code` looks cut by the token limit: unbalanced `()[]{}`, an
+ * unterminated string/comment/regex, an odd fence count or (Python) a file
+ * ending on a block opener.  Languages without reliable delimiters are skipped.
+ */
+export function isLikelyTruncated(code: string, filePath = ''): boolean {
+  const text = code.trim();
+  if (!text) { return true; }
+  if ((text.match(/^```/gm) ?? []).length % 2 === 1) { return true; }
+  const ext = (filePath.split('.').pop() ?? '').toLowerCase();
+  const isPy = PY_EXTS.has(ext);
+  if (!isPy && !DELIM_EXTS.has(ext)) { return false; }
+
+  const { masked, unterminated } = maskCode(text, {
+    hashComments: isPy || HASH_COMMENT_EXTS.has(ext),
+    jsRegex: JS_REGEX_EXTS.has(ext),
+  });
+  if (unterminated) { return true; }
+
+  const stack: string[] = [];
+  const pairs: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+  for (const ch of masked) {
+    if (ch === '(' || ch === '[' || ch === '{') { stack.push(pairs[ch]); continue; }
+    if (ch === ')' || ch === ']' || ch === '}') {
+      if (stack.pop() !== ch) { return true; }
+    }
+  }
+  if (stack.length > 0) { return true; }
+
+  const last = text.split('\n').map(l => l.trim()).filter(Boolean).pop() ?? '';
+  if (last.endsWith('\\')) { return true; }
+  if (isPy && /^\s*(if|elif|else|for|while|try|except|finally|with|def|class|match|case)\b[^\n]*:\s*$/.test(last)) { return true; }
+  return false;
+}
+
 // ── Degenerate output detection ───────────────────────────────────────────────
 
 const SURVEY_PATTERNS = [
