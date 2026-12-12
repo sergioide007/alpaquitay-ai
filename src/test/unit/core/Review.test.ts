@@ -1,4 +1,4 @@
-import { reviewDiff, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isStandardProjectPath, detectTaskStack, deterministicTaskPaths, normalizeTaskPathForStack, stackConstraintPrompt, skeletonCodeFor, testSkeletonFor, normalizePackageJsonForNodeEsm } from '../../../core/harness/AgentReview';
+import { reviewDiff, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isTestFilePath, isStandardProjectPath, detectTaskStack, deterministicTaskPaths, normalizeTaskPathForStack, stackConstraintPrompt, skeletonCodeFor, testSkeletonFor, resolveTestFallbackStack, undeclaredJavaIdentifiers, normalizePackageJsonForNodeEsm } from '../../../core/harness/AgentReview';
 import { isLikelyTruncated } from '../../../prompts/codeUtils';
 describe('Review con agentes + techo real', () => {
   it('bloquea secreto en contenido', () => {
@@ -286,5 +286,135 @@ describe('guardrails de calidad de aplicación (farmacia-live-7)', () => {
     expect(reviewDiff('tests/app.test.js', '', sinSrc, ['src']).pass).toBe(false);
     const bueno = "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { main } from '../src/index.js';\ntest('main', () => {\n  assert.ok(main);\n});\n";
     expect(reviewDiff('tests/app.test.js', '', bueno, ['src']).pass).toBe(true);
+  });
+});
+
+describe('multi-lenguaje: fallback de tests y entrypoints en Java', () => {
+  it('isTestFilePath detecta rutas y nombres de test en Java sin falsos positivos', () => {
+    expect(isTestFilePath('src/test/java/com/acme/OrderServiceTest.java')).toBe(true);
+    expect(isTestFilePath('src/test/java/AppTest.java')).toBe(true);
+    expect(isTestFilePath('tests/App.test.java')).toBe(true);
+    expect(isTestFilePath('src/FooTest.java')).toBe(true);
+    // Sufijos en minúscula como Contest/Manifest no son archivos de test
+    expect(isTestFilePath('src/main/java/com/acme/Contest.java')).toBe(false);
+    expect(isTestFilePath('src/main/java/com/acme/Manifest.java')).toBe(false);
+    expect(isTestFilePath('src/main/java/com/acme/App.java')).toBe(false);
+  });
+
+  it('testSkeletonFor genera un test JUnit 5 válido y autocontenido que pasa reviewDiff', () => {
+    const code = testSkeletonFor('src/test/java/com/acme/OrderServiceTest.java');
+    expect(code).toContain('package com.acme;');
+    expect(code).toContain('import org.junit.jupiter.api.Test;');
+    expect(code).toContain('@Test');
+    expect(code).toContain('class OrderServiceTest');
+    expect(code).not.toContain('System.out.println');
+    expect(code).not.toContain('TODO');
+    expect(isLikelyTruncated(code, 'src/test/java/com/acme/OrderServiceTest.java')).toBe(false);
+    const rev = reviewDiff('src/test/java/com/acme/OrderServiceTest.java', '', code, ['src/main/java']);
+    expect(rev.pass).toBe(true);
+    expect(rev.findings.every(f => f.level === 'ok')).toBe(true);
+
+    const dotTest = testSkeletonFor('tests/app.test.java');
+    expect(dotTest).toContain('class AppTest');
+    expect(dotTest).not.toContain('package ');
+    const revDot = reviewDiff('tests/app.test.java', '', dotTest, ['src']);
+    expect(revDot.pass).toBe(true);
+    expect(revDot.findings.every(f => f.level === 'ok')).toBe(true);
+  });
+
+  it('resolveTestFallbackStack mantiene nodeEsm para JS y habilita Java/Python/Go', () => {
+    expect(resolveTestFallbackStack('tests/app.test.js', { nodeEsm: true })).toBe('node');
+    expect(resolveTestFallbackStack('tests/app.test.js', { nodeEsm: false })).toBeNull();
+    expect(resolveTestFallbackStack('src/test/java/AppTest.java', { nodeEsm: false })).toBe('java');
+    expect(resolveTestFallbackStack('tests/App.test.java', { nodeEsm: false })).toBe('java');
+    expect(resolveTestFallbackStack('tests/test_app.py', { nodeEsm: false })).toBe('python');
+    expect(resolveTestFallbackStack('app_test.go', { nodeEsm: false })).toBe('go');
+    expect(resolveTestFallbackStack('src/main/java/App.java', { nodeEsm: false })).toBeNull();
+  });
+
+  it('reviewDiff bloquea tests Java sin @Test y aprueba tests JUnit 5 válidos', () => {
+    const dummy = 'class AppTest {\n  public static void main(String[] args) {\n    System.out.println("x");\n  }\n}\n';
+    const rBad = reviewDiff('src/test/java/AppTest.java', '', dummy, ['src/main/java']);
+    expect(rBad.pass).toBe(false);
+    expect(rBad.findings.some(f => f.rule === 'tests' && f.level === 'block')).toBe(true);
+
+    const valid = [
+      'package com.acme;',
+      'import org.junit.jupiter.api.Test;',
+      'import static org.junit.jupiter.api.Assertions.assertEquals;',
+      'class AppTest {',
+      '  @Test',
+      '  void checksValue() {',
+      '    assertEquals(2, 1 + 1);',
+      '  }',
+      '}',
+    ].join('\n');
+    const rOk = reviewDiff('src/test/java/AppTest.java', '', valid, ['src/main/java']);
+    expect(rOk.pass).toBe(true);
+    expect(rOk.findings.every(f => f.level === 'ok')).toBe(true);
+  });
+
+  it('bloquea símbolos no declarados ni importados en entrypoints Java (Main, *Application, clases con main)', () => {
+    const badMain = [
+      'package com.acme;',
+      'public class Main {',
+      '  private static final int PORT = 8080;',
+      '  public static void main(String[] args) {',
+      '    String x = DOMAIN + handleRequest("GET", "/health");',
+      '    BootHelper.start(PORT, x);',
+      '  }',
+      '}',
+    ].join('\n');
+    for (const rel of [
+      'src/main/java/com/acme/Main.java',
+      'src/main/java/com/acme/Application.java',
+      'src/main/java/com/acme/OrderApplication.java',
+      'src/main/java/com/acme/Runner.java',
+    ]) {
+      const r = reviewDiff(rel, '', badMain, ['src/main/java']);
+      expect(r.pass).toBe(false);
+      expect(r.findings.some(f => f.rule === 'simbolos' && f.level === 'block' && f.detail.includes('DOMAIN'))).toBe(true);
+      expect(r.findings.some(f => f.rule === 'simbolos' && f.detail.includes('handleRequest'))).toBe(true);
+      expect(r.findings.some(f => f.rule === 'simbolos' && f.detail.includes('BootHelper'))).toBe(true);
+      expect(r.findings.find(f => f.rule === 'simbolos')?.detail).toContain('Símbolo no declarado ni importado:');
+    }
+  });
+
+  it('no da falsos positivos en entrypoints Java válidos ni aplica la regla a servicios sin main', () => {
+    const goodMain = [
+      'package com.acme;',
+      'import java.util.*;',
+      'import java.io.IOException;',
+      'import static java.lang.Math.max;',
+      'public class OrderApplication {',
+      '  private static final String APP_MODE = "prod";',
+      '  enum Status { OK, FAIL }',
+      '  record Entry(String name, int qty) {}',
+      '  @Override',
+      '  public String toString() { return APP_MODE; }',
+      '  public static void main(String[] args) throws IOException {',
+      '    List<String> items = new ArrayList<>();',
+      '    items.add(APP_MODE);',
+      '    var entry = new Entry("a", max(1, args.length));',
+      '    Status s = Status.OK;',
+      '    items.forEach(item -> buildLabel(item, entry.name()));',
+      '    if (s == Status.OK && items.size() > 0) {',
+      '      Integer.parseInt("1");',
+      '    }',
+      '  }',
+      '  private static String buildLabel(String a, String b) {',
+      '    return a + ":" + b;',
+      '  }',
+      '}',
+    ].join('\n');
+    expect(undeclaredJavaIdentifiers(goodMain)).toEqual([]);
+    const r = reviewDiff('src/main/java/com/acme/OrderApplication.java', '', goodMain, ['src/main/java']);
+    expect(r.pass).toBe(true);
+    expect(r.findings.filter(f => f.rule === 'simbolos')).toEqual([]);
+
+    // Clase de servicio sin main: exenta de la regla de entrypoint
+    const nonEntry = 'package com.acme;\npublic class OrderService {\n  public String run() {\n    return DOMAIN + helper();\n  }\n}\n';
+    const rSvc = reviewDiff('src/main/java/com/acme/OrderService.java', '', nonEntry, ['src/main/java']);
+    expect(rSvc.findings.some(f => f.rule === 'simbolos')).toBe(false);
   });
 });
