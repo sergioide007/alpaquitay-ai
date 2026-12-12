@@ -745,6 +745,7 @@ export class MainPanel {
       const nodeEsm = await this._isNodeEsmProject();
       let ok = 0;
       let blocked = 0;
+      let discarded = 0;
       const appliedByTask = new Map<string, { files: string[]; title: string; epicTitle: string }>();
       for (const p of pendings) {
         try {
@@ -788,8 +789,8 @@ export class MainPanel {
           if (!rev.pass) {
             // One repair pass so a blocked diff is not a dead end: the model rewrites
             // the file against the exact blocking message and we re-review it.
-            await this._repairBlockedDiff(rel, p.key, pending, before, rev, fpSources, nodeEsm);
-            blocked++;
+            const repair = await this._repairBlockedDiff(rel, p.key, pending, before, rev, fpSources, nodeEsm);
+            if (repair === 'discarded') { discarded++; } else { blocked++; }
             logDecision(this.mcpManager, `review-blocked:${rel}`, { route: 'code', lane: 'build', confidence: 1, reasons: rev.findings.map(f => f.detail), needsConfirm: false, chip: '⛔ review' }, {}).catch(() => { });
             continue;
           }
@@ -829,7 +830,7 @@ export class MainPanel {
       const checkpointNote = cp.startsWith('no-git:') || cp.startsWith('no-checkpoint:')
         ? `Checkpoint de Git no disponible (\`${cp}\`); continué sin él.`
         : `Checkpoint creado: \`${cp}\``;
-      this._post({ type: 'chat-chunk', content: `> ${checkpointNote}\n\n**${ok} archivo(s) aplicados${blocked ? `; ${blocked} diff(s) siguen pendientes por resolver` : ''}.**` });
+      this._post({ type: 'chat-chunk', content: `> ${checkpointNote}\n\n**${ok} archivo(s) aplicados${blocked ? `; ${blocked} diff(s) siguen pendientes por resolver` : ''}${discarded ? `; ${discarded} diff(s) de test descartados tras fallo de reparación` : ''}.**` });
 
       for (const [taskId, taskChanges] of appliedByTask) {
         const remainingForTask = this._pendingDiffCountForTask(taskId);
@@ -1586,10 +1587,10 @@ export class MainPanel {
     rev: ReviewReport,
     sources: string[],
     nodeEsm: boolean,
-  ): Promise<boolean> {
+  ): Promise<'repaired' | 'discarded' | 'failed'> {
     const provider = this.aiManager.getActive();
     const blockMsgs = rev.findings.filter(f => f.level === 'block').map(f => f.detail).join('; ');
-    if (!blockMsgs) { return false; }
+    if (!blockMsgs) { return 'failed'; }
     const language = (({
       ts: 'TypeScript', tsx: 'TSX', js: 'JavaScript', jsx: 'JSX',
       java: 'Java', py: 'Python', go: 'Go', rs: 'Rust', kt: 'Kotlin', cs: 'C#'
@@ -1609,7 +1610,7 @@ export class MainPanel {
         if (diffKey !== `pending-diff:${rel}`) { this._memory.delete('config', diffKey); }
         this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
         this._post({ type: 'chat-chunk', content: `Auto-reparación aplicada a \`${rel}\`: el diff pendiente ya pasa la revisión. Vuelve a pulsar "Revisar y aplicar" para escribirlo.` });
-        return true;
+        return 'repaired';
       }
     }
     // Deterministic fallback: a *.test.* file the model cannot fix gets a real
@@ -1624,7 +1625,7 @@ export class MainPanel {
         if (diffKey !== `pending-diff:${rel}`) { this._memory.delete('config', diffKey); }
         this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
         this._post({ type: 'chat-chunk', content: `Auto-reparación determinista aplicada a \`${rel}\`: se generó una suite \`node:test\` mínima que importa \`${entry}\`. Vuelve a pulsar "Revisar y aplicar" para escribirla.` });
-        return true;
+        return 'repaired';
       }
     }
     // Last resort for test diffs: never leave a broken *.test.* diff looping —
@@ -1632,15 +1633,23 @@ export class MainPanel {
     if (isTestDiff) {
       this._memory.delete('config', diffKey);
       this._memory.delete('config', `pending-diff:${rel}`);
+      // Keep the board coherent: the card goes back to todo and the webview
+      // re-renders, so nothing stays stuck in review/in-progress.
+      if (pending.taskId) {
+        try {
+          await this.specManager.setBoardStatus(pending.taskId, 'todo');
+          await this._sendSpec();
+        } catch { /* el abort ya limpia el estado del webview */ }
+      }
       const reason = 'el modelo local no generó una prueba válida para este archivo; diff descartado para no bloquear el flujo';
       this._post({ type: 'task-work-abort', taskId: pending.taskId ?? '', title: pending.taskTitle ?? rel, reason });
       this._post({ type: 'chat-chunk', content: `(!) \`${rel}\` siguió bloqueado tras la auto-reparación; descarté el diff pendiente para que no quede en bucle. Vuelve a ejecutar la tarea para reintentarla.` });
-      return true;
+      return 'discarded';
     }
     if (rev2 && !rev2.pass) {
       this._post({ type: 'chat-chunk', content: `(!) La auto-reparación de \`${rel}\` sigue sin pasar la revisión; el diff original se conserva.` });
     }
-    return false;
+    return 'failed';
   }
 
   /** First runnable src entrypoint for the deterministic test fallback. */

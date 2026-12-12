@@ -227,6 +227,34 @@ describe('skeleton fallback y constraint zero-deps', () => {
   });
 });
 
+describe('símbolos no declarados en entrypoints', () => {
+  it('bloquea identificadores usados sin declarar ni importar (DOMAIN, handleRequest)', () => {
+    const bad = `import { createServer } from 'node:http';\nconst PORT = 3000;\nexport function start() {\n  return DOMAIN + handleRequest('GET', '/health');\n}\n`;
+    const r = reviewDiff('src/index.js', '', bad, ['src'], { nodeEsm: true });
+    expect(r.pass).toBe(false);
+    expect(r.findings.some(f => f.rule === 'simbolos' && f.level === 'block' && f.detail.includes('DOMAIN'))).toBe(true);
+    expect(r.findings.some(f => f.rule === 'simbolos' && f.detail.includes('handleRequest'))).toBe(true);
+    // el mensaje es el esperado por la auto-reparación
+    expect(r.findings.find(f => f.rule === 'simbolos')?.detail).toContain('Símbolo no declarado ni importado:');
+  });
+
+  it('no da falso positivo con globals, imports, params y keys de objeto', () => {
+    const good = `import { createServer } from 'node:http';\n\nconst DOMAIN = 'Farmacia';\n\nexport function handleRequest(method, url) {\n  if (method === 'GET' && url === '/health') { return { ok: true, domain: DOMAIN }; }\n  return null;\n}\n\nconst isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1]);\nif (isMain) {\n  createServer((req, res) => {\n    res.end(JSON.stringify({ error: 'nf' }));\n  }).listen(process.env.PORT || 3000);\n}\n`;
+    const r = reviewDiff('src/index.js', '', good, ['src'], { nodeEsm: true });
+    expect(r.findings.filter(f => f.rule === 'simbolos')).toEqual([]);
+    // y el skeleton HTTP real también pasa limpio
+    const skel = skeletonCodeFor('Crear servidor para farmacia', 'src/index.js', 'node');
+    const r2 = reviewDiff('src/index.js', '', skel, ['src'], { nodeEsm: true });
+    expect(r2.findings.filter(f => f.rule === 'simbolos')).toEqual([]);
+  });
+
+  it('la regla solo aplica a entrypoints, no a módulos de src/', () => {
+    const bad = `export function start() {\n  return DOMAIN + handleRequest('GET', '/x');\n}\n`;
+    const r = reviewDiff('src/services/workflow.js', '', bad, ['src'], { nodeEsm: true });
+    expect(r.findings.some(f => f.rule === 'simbolos')).toBe(false);
+  });
+});
+
 describe('guardrails de calidad de aplicación (farmacia-live-7)', () => {
   it('bloquea require()/__dirname en proyecto Node ESM', () => {
     const cjs = "const { v4 } = require('uuid');\nconst path = __dirname + '/x';\nmodule.exports = {};\n";

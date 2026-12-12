@@ -281,6 +281,103 @@ const TEST_CASE_RE = /\b(?:test|it)\s*\(/;
 const SRC_IMPORT_RE = /(?:from|require\()\s*['"][^'"]*\bsrc\//;
 const ENTRYPOINT_RE = /(?:^|\/)(?:index|main|app|server|cli)\.[mc]?[jt]sx?$/i;
 
+// ── Undeclared-symbol check for entrypoints ──────────────────────────────────
+// A small model writing an entrypoint often references identifiers it never
+// declared or imported (DOMAIN, handleRequest…) and only explodes at runtime.
+// For entrypoint files we flag used identifiers that are neither declared
+// (const/let/var/function/class/params/destructuring) nor imported, nor
+// standard globals — domain-agnostic, syntax-level only.
+
+const JS_KEYWORDS = new Set([
+  'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default',
+  'delete', 'do', 'else', 'export', 'extends', 'finally', 'for', 'from', 'function',
+  'if', 'import', 'in', 'instanceof', 'let', 'new', 'of', 'return', 'super',
+  'switch', 'this', 'throw', 'try', 'typeof', 'var', 'void', 'while', 'with',
+  'yield', 'async', 'await', 'static', 'get', 'set', 'null', 'true', 'false',
+  'undefined', 'NaN', 'Infinity',
+]);
+const JS_GLOBALS = new Set([
+  'console', 'process', 'Buffer', 'URL', 'JSON', 'Math', 'Promise', 'Error',
+  'AggregateError', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError',
+  'EvalError', 'URIError', 'setTimeout', 'clearTimeout', 'setInterval',
+  'clearInterval', 'setImmediate', 'clearImmediate', 'queueMicrotask', 'fetch',
+  'require', 'module', 'exports', '__dirname', '__filename', 'global',
+  'globalThis', 'arguments', 'parseInt', 'parseFloat', 'isNaN', 'isFinite',
+  'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI',
+  'structuredClone', 'TextEncoder', 'TextDecoder', 'URLSearchParams',
+  'AbortController', 'AbortSignal', 'crypto', 'performance', 'navigator',
+]);
+
+function stripJsNoise(code: string): string {
+  return code
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\/\/[^\n]*/g, ' ')
+    .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, ' ')
+    .replace(/`(?:\\.|[^`\\])*`/g, ' ');
+}
+
+/** Remove positions that are never value references: obj.prop and { key: }. */
+function maskNonRefs(code: string): string {
+  return code
+    .replace(/\.\s*[A-Za-z_$][\w$]*/g, '.')
+    .replace(/([{,]\s*)[A-Za-z_$][\w$]*\s*:/g, '$1');
+}
+
+function collectDeclaredIds(code: string): Set<string> {
+  const declared = new Set<string>();
+  const addParams = (params: string) => {
+    for (const m of params.matchAll(/[A-Za-z_$][\w$]*/g)) { declared.add(m[0]); }
+  };
+  for (const m of code.matchAll(/\bimport\s+(?:type\s+)?([^'";]+?)\s+from\b/g)) {
+    const clause = m[1];
+    const named = clause.match(/\{([^}]*)\}/);
+    if (named) {
+      for (const part of named[1].split(',')) {
+        const id = part.trim().split(/\s+as\s+/).pop()?.trim();
+        if (id) { declared.add(id); }
+      }
+    }
+    const star = clause.match(/\*\s+as\s+([A-Za-z_$][\w$]*)/);
+    if (star) { declared.add(star[1]); }
+    const head = clause.replace(/\{[^}]*\}/g, ' ').replace(/\*\s+as\s+[A-Za-z_$][\w$]*/g, ' ').replace(/,/g, ' ');
+    for (const id of head.match(/[A-Za-z_$][\w$]*/g) ?? []) { declared.add(id); }
+  }
+  for (const m of code.matchAll(/\b(?:const|let|var)\s*([{[])([^}\]]+)[\]}]\s*=/g)) {
+    for (const id of m[2].match(/[A-Za-z_$][\w$]*/g) ?? []) { declared.add(id); }
+  }
+  for (const m of code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)/g)) { declared.add(m[1]); }
+  for (const m of code.matchAll(/\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)?\s*\(([^()]*)\)/g)) {
+    if (m[1]) { declared.add(m[1]); }
+    addParams(m[2]);
+  }
+  for (const m of code.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)/g)) { declared.add(m[1]); }
+  for (const m of code.matchAll(/\(([^()]*)\)\s*=>/g)) { addParams(m[1]); }
+  for (const m of code.matchAll(/\b(?:catch|for|if|while|switch)\s*\(([^()]*)\)/g)) { addParams(m[1]); }
+  for (const m of code.matchAll(/\b[A-Za-z_$][\w$]*\s*\(([^()]*)\)\s*\{/g)) { addParams(m[1]); }
+  return declared;
+}
+
+const isUpperSnake = (id: string) => /^[A-Z][A-Z0-9_]+$/.test(id) && (id.includes('_') || /^[A-Z0-9]+$/.test(id));
+
+/**
+ * Identifiers referenced by `code` that are neither declared/imported nor
+ * standard globals, filtered to reference positions (UPPER_SNAKE constants,
+ * calls `id(`, member bases `id.`).  Returns up to 5 names.
+ */
+export function undeclaredIdentifiers(code: string): string[] {
+  const clean = maskNonRefs(stripJsNoise(code));
+  const declared = collectDeclaredIds(clean);
+  const missing = new Set<string>();
+  for (const m of clean.matchAll(/[A-Za-z_$][\w$]*/g)) {
+    const id = m[0];
+    if (!JS_KEYWORDS.has(id) && !JS_GLOBALS.has(id) && !declared.has(id)) { missing.add(id); }
+  }
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return [...missing]
+    .filter(id => isUpperSnake(id) || new RegExp(`\\b${esc(id)}\\s*[(.]`).test(clean))
+    .slice(0, 5);
+}
+
 export function reviewDiff(relPath: string, before: string, after: string, sources: string[], opts: { allowRewrite?: boolean; nodeEsm?: boolean } = {}): ReviewReport {
   const findings: ReviewFinding[] = [];
   if (/\.env$|\.pem$|\.key$|id_rsa/i.test(relPath)) {
@@ -323,6 +420,13 @@ export function reviewDiff(relPath: string, before: string, after: string, sourc
   }
   if (/console\.log\(|print\(|TODO|FIXME|not implemented|pass\s*$/.test(after)) {
     findings.push({ level: 'warn', rule: 'higiene', detail: 'rastros de debug/TODO: limpiar antes de done' });
+  }
+  // Entrypoints must be self-contained: flag identifiers used but never
+  // declared/imported so the runtime cannot explode on a missing symbol.
+  if (isJsFile && ENTRYPOINT_RE.test(relNorm)) {
+    for (const id of undeclaredIdentifiers(after)) {
+      findings.push({ level: 'block', rule: 'simbolos', detail: `Símbolo no declarado ni importado: ${id}` });
+    }
   }
   if (before !== '' && after === before) {
     findings.push({ level: 'warn', rule: 'ruido', detail: 'sin cambios reales: no aporta, descarta con `no`' });

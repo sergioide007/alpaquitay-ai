@@ -434,7 +434,7 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     };
     Object.assign(t.panel, { aiManager: { getActive: () => provider } });
     const repaired = await t.panel._repairBlockedDiff(rel, `pending-diff:${rel}`, pending, '', rev, ['src'], true);
-    expect(repaired).toBe(true);
+    expect(repaired).toBe('repaired');
     expect(provider.complete).toHaveBeenCalledTimes(1);
     const stored = JSON.parse(t.panel._memory.get('config', `pending-diff:${rel}`).value);
     expect(stored.after).toContain('node:crypto');
@@ -454,7 +454,7 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     };
     Object.assign(t.panel, { aiManager: { getActive: () => provider } });
     const repaired = await t.panel._repairBlockedDiff(rel, `pending-diff:${rel}`, pending, '', rev, ['src'], true);
-    expect(repaired).toBe(false);
+    expect(repaired).toBe('failed');
     // el diff original NO se tocó en memoria
     expect(t.panel._memory.get('config', `pending-diff:${rel}`)).toBeUndefined();
     expect(chat(t.posts)).toContain('sigue sin pasar la revisión');
@@ -475,7 +475,7 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     };
     Object.assign(t.panel, { aiManager: { getActive: () => provider } });
     const repaired = await t.panel._repairBlockedDiff(rel, `pending-diff:${rel}`, pending, '', rev, ['src'], true);
-    expect(repaired).toBe(true);
+    expect(repaired).toBe('repaired');
     const stored = JSON.parse(t.panel._memory.get('config', `pending-diff:${rel}`).value);
     expect(stored.after).toContain("import test from 'node:test'");
     expect(stored.after).toContain("import assert from 'node:assert/strict'");
@@ -490,7 +490,7 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     const t = await build(() => ok, 'none');
     const rel = 'tests/app.test.js';
     const bad = "console.log('not a test');\n";
-    const pending = { taskId: 'SPEC-008', taskTitle: 'Escribir tests unitarios', before: '', after: bad };
+    const pending = { taskId: 'SPEC-001', taskTitle: 'Escribir tests unitarios', before: '', after: bad };
     t.panel._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['pending'] });
     const rev = reviewDiff(rel, '', bad, ['src'], { nodeEsm: false });
     expect(rev.pass).toBe(false);
@@ -502,11 +502,14 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     };
     Object.assign(t.panel, { aiManager: { getActive: () => provider } });
     const handled = await t.panel._repairBlockedDiff(rel, `pending-diff:${rel}`, pending, '', rev, ['src'], false);
-    expect(handled).toBe(true);
+    expect(handled).toBe('discarded');
     expect(t.panel._memory.get('config', `pending-diff:${rel}`)).toBeUndefined();
     const abort = t.posts.find(p => p.type === 'task-work-abort');
-    expect(abort?.taskId).toBe('SPEC-008');
+    expect(abort?.taskId).toBe('SPEC-001');
     expect(chat(t.posts)).toContain('descarté el diff pendiente');
+    // Estado coherente: la tarjeta vuelve a todo, nada queda en review.
+    const task = (await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-001');
+    expect(task?.status).toBe('todo');
   });
 
   it('reports an unknown task instead of failing silently', async () => {
