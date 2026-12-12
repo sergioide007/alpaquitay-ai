@@ -1,3 +1,4 @@
+import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -9,14 +10,24 @@ import { WorkspaceFingerprinter } from '../../../core/context/WorkspaceFingerpri
 import { HierarchicalMemory } from '../../../core/HierarchicalMemory';
 
 const POM = '<project><dependencies><dependency><groupId>org.springframework.boot</groupId></dependency></dependencies></project>';
+const PKG = JSON.stringify({ name: 'farmacia', scripts: { build: 'node --check index.js', test: 'node --test' } });
 const SPEC = '## Epic: Dominio\n- [ ] Crear la clase Foo\n- [ ] Agregar campos\n- [ ] Getters y setters\n';
 
 type Run = { success: boolean; output: string; timedOut?: boolean };
-async function build(runner: (cmd: string) => Run) {
+type Manifest = 'maven' | 'npm' | 'none';
+async function build(runner: (cmd: string) => Run, manifest: Manifest = 'maven', provider?: unknown) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'alp-gate-'));
   fs.mkdirSync(path.join(root, 'src/main/java/com/acme'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'pom.xml'), POM);
-  fs.writeFileSync(path.join(root, 'src/main/java/com/acme/Foo.java'), 'class Foo {}');
+  fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+  if (manifest === 'maven') {
+    fs.writeFileSync(path.join(root, 'pom.xml'), POM);
+    fs.writeFileSync(path.join(root, 'src/main/java/com/acme/Foo.java'), 'class Foo {}');
+  } else if (manifest === 'npm') {
+    fs.writeFileSync(path.join(root, 'package.json'), PKG);
+    fs.writeFileSync(path.join(root, 'index.js'), 'console.log(1);\n');
+  } else {
+    fs.writeFileSync(path.join(root, 'src/app.js'), 'console.log(1);\n');
+  }
   fs.writeFileSync(path.join(root, 'spec.md'), SPEC);
   const mcp = new MCPManager();
   await mcp.registerServer(new FilesystemMCP(root));
@@ -25,7 +36,7 @@ async function build(runner: (cmd: string) => Run) {
   const panel = Object.create(MainPanel.prototype) as any;
   Object.assign(panel, {
     workspaceRoot: root, mcpManager: mcp,
-    aiManager: { getActive: () => ({ type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct' }) },
+    aiManager: { getActive: () => provider ?? { type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct' } },
     specManager: new SpecManager(root, { specFile: 'spec.md' } as never),
     _fingerprinter: new WorkspaceFingerprinter(mcp as never),
     _memory: new HierarchicalMemory(mcp as never),
@@ -106,6 +117,61 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(t.posts.some(p => p.type === 'task-work-review' && p.files === 1)).toBe(true);
     expect(chat(t.posts)).toContain('Revisar, aplicar y comprobar');
     expect((await t.panel.specManager.load()).tasks[0].status).toBe('in-progress');
+  });
+
+  it('auto-onboards a greenfield npm project: manifest detected, contract verified, card Done', async () => {
+    const t = await build(() => ok, 'npm');
+    // No platform.json yet: the manifest was just created by the spec tasks.
+    await t.panel._handleResolveGate('SPEC-001');
+    await settle();
+    expect(t.commands).toEqual(['npm run build', 'npm test']);
+    const platform = JSON.parse(fs.readFileSync(path.join(t.root, '.alpaquitay/platform.json'), 'utf-8'));
+    expect(platform.verified).toBe(true);
+    expect(platform.pkgManager).toBe('npm');
+    expect(fs.readFileSync(path.join(t.root, 'spec.md'), 'utf-8')).toContain('- [x] Crear la clase Foo');
+    expect(t.posts.some(p => p.type === 'task-work-done' && p.taskId === 'SPEC-001')).toBe(true);
+  });
+
+  it('auto-onboards on the direct done path too (_handleTaskStatus)', async () => {
+    const t = await build(() => ok, 'npm');
+    await t.panel._handleTaskStatus('SPEC-001', 'done');
+    await settle();
+    expect(t.commands).toEqual(['npm run build', 'npm test']);
+    const platform = JSON.parse(fs.readFileSync(path.join(t.root, '.alpaquitay/platform.json'), 'utf-8'));
+    expect(platform.verified).toBe(true);
+    expect((await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-001')?.status).toBe('done');
+  });
+
+  it('still blocks with a clear action when no manifest exists at all', async () => {
+    const t = await build(() => ok, 'none');
+    await t.panel._handleResolveGate('SPEC-001');
+    expect(t.commands).toEqual([]);
+    const text = chat(t.posts);
+    expect(text).toContain('package.json');
+    expect(text).toContain('Siguiente acción');
+    expect((await t.panel.specManager.load()).tasks[0].status).toBe('in-progress');
+    expect(t.posts.some(p => p.type === 'task-work-done')).toBe(false);
+  });
+
+  it('repair pass rewrites the failing file and re-runs build/tests', async () => {
+    const fixed = 'export function main() {\n  return 42;\n}\n// repaired content that is definitely long enough to pass the minimum length check\n';
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      complete: jest.fn().mockResolvedValue(fixed),
+    };
+    let buildCalls = 0;
+    const t = await build((cmd) => {
+      if (cmd === 'npm run build' && ++buildCalls === 1) { return { success: false, output: 'index.js:1 SyntaxError' }; }
+      return ok;
+    }, 'npm', provider);
+    (vscode.workspace as any).findFiles = jest.fn().mockResolvedValue([{ fsPath: path.join(t.root, 'index.js') }]);
+    await t.panel._handleResolveGate('SPEC-001');
+    await settle();
+    (vscode.workspace as any).findFiles = jest.fn().mockResolvedValue([]);
+    // build failed once, repair rewrote index.js, then build+test ran again
+    expect(t.commands.filter(c => c === 'npm run build')).toHaveLength(2);
+    expect(fs.readFileSync(path.join(t.root, 'index.js'), 'utf-8')).toContain('export function main');
+    expect(t.posts.some(p => p.type === 'task-work-done' && p.taskId === 'SPEC-001')).toBe(true);
   });
 
   it('reports an unknown task instead of failing silently', async () => {

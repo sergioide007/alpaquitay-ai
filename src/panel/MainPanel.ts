@@ -826,12 +826,11 @@ export class MainPanel {
       for (const [taskId, taskChanges] of appliedByTask) {
         const remainingForTask = this._pendingDiffCountForTask(taskId);
         const fingerprint = await this._fingerprinter.fingerprint();
-        let contract: PlatformContract | null = null;
-        try { contract = await readPlatformContract(this.mcpManager, fingerprint); } catch { /* gate explica */ }
+        const contract = await this._ensureVerifiedContract(fingerprint);
         const hasCode = await this._isCodeProject(fingerprint);
         let evidence: QualityEvidence | null = null;
         if (hasCode && remainingForTask === 0 && contract && isPlatformContractVerified(contract)) {
-          evidence = await this._runBuildAndTests(taskId, taskChanges.files, contract.commands);
+          evidence = await this._runBuildAndTestsWithRepair(taskId, taskChanges.files, contract.commands, taskChanges.title);
           await this._saveQualityEvidence(evidence);
         }
         const gate = dodGateForDone(remainingForTask, contract, evidence, hasCode);
@@ -1148,18 +1147,25 @@ export class MainPanel {
         let contract: PlatformContract | null = null;
         try { contract = await readPlatformContract(this.mcpManager, fp); } catch { /* onboard lo reconstruye */ }
         if (hasCode && !(contract && isPlatformContractVerified(contract))) {
+          if (fp.pkgManager === 'unknown') {
+            this._post({ type: 'chat-chunk', content: '\n\n**Siguiente acción:** el stack no se pudo detectar (falta un manifiesto como `package.json`, `pom.xml`, `go.mod` o `pyproject.toml`). Genera la estructura base o envía `onboard {"build":"comando","test":"comando"}` y pulsa **Resolve gate**.' });
+            thoughtStream.stepDone(sessionId, 'gate', false);
+            this._post({ type: 'chat-done', model });
+            return;
+          }
           thoughtStream.progress(sessionId, 'gate', 'Verificando el contrato de plataforma (onboard)');
           this._post({ type: 'chat-chunk', content: '\n_El contrato de plataforma no está verificado: ejecuto `onboard`…_' });
           const report = await onboard(this.mcpManager, this.git);
           this._fingerprinter.invalidate();
           this._post({ type: 'chat-chunk', content: `\n> Contrato: \`${report.testCmd}\` ${report.verified ? 'verificado' : 'sin verificar'}` });
           if (!report.verified) {
-            this._post({ type: 'chat-chunk', content: '\n\n**Siguiente acción:** el stack no se pudo detectar. Envía `onboard {"build":"comando","test":"comando"}` con tus comandos y pulsa **Resolve gate**.' });
+            this._post({ type: 'chat-chunk', content: '\n\n**Siguiente acción:** envía `onboard {"build":"comando","test":"comando"}` con tus comandos y pulsa **Resolve gate**.' });
             thoughtStream.stepDone(sessionId, 'gate', false);
             this._post({ type: 'chat-done', model });
             return;
           }
           await this._clearContractBlockers(true);
+          try { contract = await readPlatformContract(this.mcpManager, await this._fingerprinter.fingerprint()); } catch { contract = null; }
         }
       }
       thoughtStream.progress(sessionId, 'gate', 'Ejecutando build y tests');
@@ -1209,12 +1215,11 @@ export class MainPanel {
     if (status === 'done') {
       const pendingDiffs = this._pendingDiffCountForTask(taskId);
       const fingerprint = await this._fingerprinter.refresh();
-      let contract: PlatformContract | null = null;
-      try { contract = await readPlatformContract(this.mcpManager, fingerprint); } catch { /* gate explica */ }
+      const contract = await this._ensureVerifiedContract(fingerprint);
       const hasCode = await this._isCodeProject(fingerprint);
       let evidence: QualityEvidence | null = null;
       if (hasCode && pendingDiffs === 0 && contract && isPlatformContractVerified(contract)) {
-        evidence = await this._runBuildAndTests(taskId, [], contract.commands);
+        evidence = await this._runBuildAndTestsWithRepair(task.id, [], contract.commands, task.title);
         await this._saveQualityEvidence(evidence);
       }
       const gate = dodGateForDone(pendingDiffs, contract, evidence, hasCode);
@@ -1439,12 +1444,11 @@ export class MainPanel {
       const pendingDiffs = this._pendingDiffCountForTask(task.id);
       this._fingerprinter.invalidate();
       const fingerprint = await this._fingerprinter.fingerprint();
-      let contract: PlatformContract | null = null;
-      let evidence: QualityEvidence | null = null;
-      try { contract = await readPlatformContract(this.mcpManager, fingerprint); } catch { /* gate explica */ }
+      const contract = await this._ensureVerifiedContract(fingerprint);
       const hasCode = await this._isCodeProject(fingerprint);
+      let evidence: QualityEvidence | null = null;
       if (hasCode && pendingDiffs === 0 && contract && isPlatformContractVerified(contract)) {
-        evidence = await this._runBuildAndTests(task.id, [], contract.commands);
+        evidence = await this._runBuildAndTestsWithRepair(task.id, [], contract.commands, task.title);
         await this._saveQualityEvidence(evidence);
       }
       const gate = dodGateForDone(pendingDiffs, contract, evidence, hasCode);
@@ -1635,6 +1639,61 @@ export class MainPanel {
       tests,
       recordedAt: new Date().toISOString(),
     };
+  }
+
+  /**
+   * Greenfield rescue: after apply the manifest may exist on disk.  When the
+   * stored contract is missing/unverified but the fingerprint knows a package
+   * manager, run `onboard` once so build/test commands become verifiable without
+   * asking the user for manual commands.  Returns the freshest contract.
+   */
+  private async _ensureVerifiedContract(fingerprint: WorkspaceFingerprint): Promise<PlatformContract | null> {
+    let contract: PlatformContract | null = null;
+    try { contract = await readPlatformContract(this.mcpManager, fingerprint); } catch { /* gate explica */ }
+    if (contract && isPlatformContractVerified(contract)) { return contract; }
+    if (fingerprint.pkgManager === 'unknown') { return contract; }
+    try {
+      const report = await onboard(this.mcpManager, this.git);
+      this._fingerprinter.invalidate();
+      if (report.verified) { await this._clearContractBlockers(true); }
+      const fresh = await this._fingerprinter.fingerprint();
+      try { contract = await readPlatformContract(this.mcpManager, fresh); } catch { contract = null; }
+    } catch { /* sin onboard: el gate reporta el blocker */ }
+    return contract;
+  }
+
+  /**
+   * Build+test evidence with one bounded repair pass: when a check fails and a
+   * provider is available, `_fixBuildErrors` rewrites the offending files once
+   * and the checks re-run.  The last run is the evidence of record.
+   */
+  private async _runBuildAndTestsWithRepair(
+    taskId: string,
+    writtenFiles: string[],
+    commands: PlatformContract['commands'],
+    taskContext = ''
+  ): Promise<QualityEvidence> {
+    let evidence = await this._runBuildAndTests(taskId, writtenFiles, commands);
+    const failed = evidence.build.status === 'failed' || evidence.tests.status === 'failed';
+    const provider = this.aiManager.getActive();
+    if (!failed || !provider) { return evidence; }
+
+    const errorOutput = [evidence.build.detail, evidence.tests.detail].filter(Boolean).join('\n');
+    let candidates = writtenFiles;
+    if (candidates.length === 0) {
+      try {
+        const matches = await vscode.workspace.findFiles(
+          `**/*.{${SOURCE_CODE_EXTENSIONS.join(',')}}`,
+          '**/{node_modules,vendor,dist,build,.git,.venv,venv,__pycache__,target,coverage,out,.next,bin,obj}/**',
+          60
+        );
+        candidates = matches.map(u => nodePath.relative(this.workspaceRoot, u.fsPath).replace(/\\/g, '/'));
+      } catch { candidates = []; }
+    }
+    const fixed = await this._fixBuildErrors(provider, provider.modelName, taskContext || `Task ${taskId}`, candidates, errorOutput);
+    if (fixed.length === 0) { return evidence; }
+    this._post({ type: 'chat-chunk', content: `\n\n_Reparación aplicada en ${fixed.map(f => `\`${f}\``).join(', ')} — repitiendo build y tests..._` });
+    return this._runBuildAndTests(taskId, [...new Set([...writtenFiles, ...fixed])], commands);
   }
 
   private _waitForDiagnostics(uri: vscode.Uri, timeoutMs = 5000): Promise<vscode.Diagnostic[]> {
