@@ -788,7 +788,7 @@ export class MainPanel {
           if (!rev.pass) {
             // One repair pass so a blocked diff is not a dead end: the model rewrites
             // the file against the exact blocking message and we re-review it.
-            await this._repairBlockedDiff(rel, pending, before, rev, fpSources, nodeEsm);
+            await this._repairBlockedDiff(rel, p.key, pending, before, rev, fpSources, nodeEsm);
             blocked++;
             logDecision(this.mcpManager, `review-blocked:${rel}`, { route: 'code', lane: 'build', confidence: 1, reasons: rev.findings.map(f => f.detail), needsConfirm: false, chip: '⛔ review' }, {}).catch(() => { });
             continue;
@@ -1580,6 +1580,7 @@ export class MainPanel {
    */
   private async _repairBlockedDiff(
     rel: string,
+    diffKey: string,
     pending: PendingChange,
     before: string,
     rev: ReviewReport,
@@ -1605,6 +1606,7 @@ export class MainPanel {
       rev2 = reviewDiff(rel, before, fixed, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
       if (rev2.pass) {
         pending.after = fixed;
+        if (diffKey !== `pending-diff:${rel}`) { this._memory.delete('config', diffKey); }
         this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
         this._post({ type: 'chat-chunk', content: `Auto-reparación aplicada a \`${rel}\`: el diff pendiente ya pasa la revisión. Vuelve a pulsar "Revisar y aplicar" para escribirlo.` });
         return true;
@@ -1612,16 +1614,28 @@ export class MainPanel {
     }
     // Deterministic fallback: a *.test.* file the model cannot fix gets a real
     // node:test suite instead of a dead-end diff (farmacia-live-9).
-    if (nodeEsm && isTestFilePath(rel) && /\.(?:test|spec)\.[mc]?[jt]sx?$/i.test(rel)) {
+    const isTestDiff = isTestFilePath(rel) && /\.(?:test|spec)\.[mc]?[jt]sx?$/i.test(rel);
+    if (isTestDiff && nodeEsm) {
       const entry = await this._detectSrcEntry();
       const fallback = testSkeletonFor(rel, entry);
       const revFb = reviewDiff(rel, before, fallback, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
-      if (revFb.pass && revFb.findings.every(f => f.level === 'ok')) {
+      if (revFb.pass && !revFb.findings.some(f => f.level === 'block')) {
         pending.after = fallback;
+        if (diffKey !== `pending-diff:${rel}`) { this._memory.delete('config', diffKey); }
         this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
         this._post({ type: 'chat-chunk', content: `Auto-reparación determinista aplicada a \`${rel}\`: se generó una suite \`node:test\` mínima que importa \`${entry}\`. Vuelve a pulsar "Revisar y aplicar" para escribirla.` });
         return true;
       }
+    }
+    // Last resort for test diffs: never leave a broken *.test.* diff looping —
+    // discard it and tell the webview so the user can retry the task cleanly.
+    if (isTestDiff) {
+      this._memory.delete('config', diffKey);
+      this._memory.delete('config', `pending-diff:${rel}`);
+      const reason = 'el modelo local no generó una prueba válida para este archivo; diff descartado para no bloquear el flujo';
+      this._post({ type: 'task-work-abort', taskId: pending.taskId ?? '', title: pending.taskTitle ?? rel, reason });
+      this._post({ type: 'chat-chunk', content: `(!) \`${rel}\` siguió bloqueado tras la auto-reparación; descarté el diff pendiente para que no quede en bucle. Vuelve a ejecutar la tarea para reintentarla.` });
+      return true;
     }
     if (rev2 && !rev2.pass) {
       this._post({ type: 'chat-chunk', content: `(!) La auto-reparación de \`${rel}\` sigue sin pasar la revisión; el diff original se conserva.` });

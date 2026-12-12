@@ -207,6 +207,7 @@ describe('skeleton fallback y constraint zero-deps', () => {
     expect(code).toContain('/health');
     expect(code).toContain('/api/catalog');
     expect(code).not.toContain('console.log');
+    expect(code).not.toContain('TODO');
     expect(code.split('\n').length).toBeLessThanOrEqual(25);
     const rev = reviewDiff('tests/app.test.js', '', code, ['src'], { nodeEsm: true });
     expect(rev.pass).toBe(true);

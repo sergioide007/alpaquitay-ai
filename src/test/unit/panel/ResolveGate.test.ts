@@ -433,7 +433,7 @@ describe('Resolve gate: the harness runs the next action itself', () => {
       complete: jest.fn().mockResolvedValue(fixed),
     };
     Object.assign(t.panel, { aiManager: { getActive: () => provider } });
-    const repaired = await t.panel._repairBlockedDiff(rel, pending, '', rev, ['src'], true);
+    const repaired = await t.panel._repairBlockedDiff(rel, `pending-diff:${rel}`, pending, '', rev, ['src'], true);
     expect(repaired).toBe(true);
     expect(provider.complete).toHaveBeenCalledTimes(1);
     const stored = JSON.parse(t.panel._memory.get('config', `pending-diff:${rel}`).value);
@@ -453,7 +453,7 @@ describe('Resolve gate: the harness runs the next action itself', () => {
       complete: jest.fn().mockResolvedValue("const y = require('uuid');\nexport function b() { return y; }\n"),
     };
     Object.assign(t.panel, { aiManager: { getActive: () => provider } });
-    const repaired = await t.panel._repairBlockedDiff(rel, pending, '', rev, ['src'], true);
+    const repaired = await t.panel._repairBlockedDiff(rel, `pending-diff:${rel}`, pending, '', rev, ['src'], true);
     expect(repaired).toBe(false);
     // el diff original NO se tocó en memoria
     expect(t.panel._memory.get('config', `pending-diff:${rel}`)).toBeUndefined();
@@ -474,7 +474,7 @@ describe('Resolve gate: the harness runs the next action itself', () => {
       complete: jest.fn().mockResolvedValue(bad),
     };
     Object.assign(t.panel, { aiManager: { getActive: () => provider } });
-    const repaired = await t.panel._repairBlockedDiff(rel, pending, '', rev, ['src'], true);
+    const repaired = await t.panel._repairBlockedDiff(rel, `pending-diff:${rel}`, pending, '', rev, ['src'], true);
     expect(repaired).toBe(true);
     const stored = JSON.parse(t.panel._memory.get('config', `pending-diff:${rel}`).value);
     expect(stored.after).toContain("import test from 'node:test'");
@@ -484,6 +484,29 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect(stored.after).toContain('/api/catalog');
     expect(stored.after).not.toContain('console.log');
     expect(chat(t.posts)).toContain('Auto-reparación determinista');
+  });
+
+  it('descarta un diff de test irrecuperable en vez de dejarlo en bucle', async () => {
+    const t = await build(() => ok, 'none');
+    const rel = 'tests/app.test.js';
+    const bad = "console.log('not a test');\n";
+    const pending = { taskId: 'SPEC-008', taskTitle: 'Escribir tests unitarios', before: '', after: bad };
+    t.panel._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['pending'] });
+    const rev = reviewDiff(rel, '', bad, ['src'], { nodeEsm: false });
+    expect(rev.pass).toBe(false);
+    // Sin provider útil y sin fallback ESM (proyecto no-ESM): el diff no puede
+    // repararse → debe descartarse, no quedar pegado en la cola.
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      complete: jest.fn().mockResolvedValue(bad),
+    };
+    Object.assign(t.panel, { aiManager: { getActive: () => provider } });
+    const handled = await t.panel._repairBlockedDiff(rel, `pending-diff:${rel}`, pending, '', rev, ['src'], false);
+    expect(handled).toBe(true);
+    expect(t.panel._memory.get('config', `pending-diff:${rel}`)).toBeUndefined();
+    const abort = t.posts.find(p => p.type === 'task-work-abort');
+    expect(abort?.taskId).toBe('SPEC-008');
+    expect(chat(t.posts)).toContain('descarté el diff pendiente');
   });
 
   it('reports an unknown task instead of failing silently', async () => {
