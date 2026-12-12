@@ -338,6 +338,53 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     expect((await t.panel.specManager.load()).tasks.find((x: any) => x.id === 'SPEC-003')?.status).toBe('todo');
   });
 
+  it('trata un diff de solo líneas en blanco (+0/-1) como sin cambios reales', async () => {
+    const t = await build(() => ok, 'npm');
+    const existing = 'export function main() {\n  return 42;\n}\n\n';
+    fs.mkdirSync(path.join(t.root, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(t.root, 'src', 'index.js'), existing);
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      chat: jest.fn(),
+      // the model only drops the trailing blank line: +0/-1 of pure whitespace
+      complete: jest.fn().mockResolvedValue('export function main() {\n  return 42;\n}\n'),
+    };
+    Object.assign(t.panel, {
+      aiManager: { getActive: () => provider },
+      _contextBuilder: { getMasterPrompt: async () => '' },
+      _workspaceTree: async () => '',
+    });
+    const task = { id: 'SPEC-006', title: 'Implementar el flujo en src/index.js', epicTitle: 'Funcionalidad', done: false, status: 'in-progress' };
+    await t.panel._startTaskWork(task as never);
+    await settle();
+    expect(chat(t.posts)).toContain('diff vacío descartado');
+    expect(t.panel._memory.get('config', 'pending-diff:src/index.js')).toBeUndefined();
+    expect(t.posts.some(p => p.type === 'task-work-abort' && p.taskId === 'SPEC-006')).toBe(true);
+  });
+
+  it('el prompt small de tareas de test exige node:test y máximo 25 líneas', async () => {
+    const t = await build(() => ok, 'npm');
+    fs.writeFileSync(path.join(t.root, 'src', 'app.js'), 'export function main() {\n  return 1;\n}\n');
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      chat: jest.fn().mockResolvedValue({ content: 'tests/app.test.js', model: 'x' }),
+      complete: jest.fn().mockResolvedValue("import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { main } from '../src/app.js';\n\ntest('main', () => {\n  assert.equal(main(), 1);\n});\n"),
+    };
+    Object.assign(t.panel, {
+      aiManager: { getActive: () => provider },
+      _contextBuilder: { getMasterPrompt: async () => '' },
+      _workspaceTree: async () => '',
+    });
+    const task = { id: 'SPEC-008', title: 'Cubrir el flujo principal con pruebas automatizadas', epicTitle: 'Calidad', done: false, status: 'in-progress' };
+    await t.panel._startTaskWork(task as never);
+    await settle();
+    const genPrompt = String(provider.complete.mock.calls[0]?.[0] ?? '');
+    expect(genPrompt).toContain('node:test');
+    expect(genPrompt).toContain('node:assert/strict');
+    expect(genPrompt).toContain('maximum 25 lines total');
+    expect(t.panel._memory.get('config', 'pending-diff:tests/app.test.js')).toBeDefined();
+  });
+
   it('reports an unknown task instead of failing silently', async () => {
     const t = await build(() => ok);
     await t.panel._handleResolveGate('SPEC-099');

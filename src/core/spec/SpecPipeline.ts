@@ -354,8 +354,8 @@ export function buildFallbackSpec(request: string, fp: WorkspaceFingerprint | nu
       en
         ? `- [ ] Create ${stack.manifest} with working "build" (\`${stack.build}\`) and "test" (\`${stack.test}\`) commands${scaffold}`
         : `- [ ] Crear ${stack.manifest} con comandos "build" (\`${stack.build}\`) y "test" (\`${stack.test}\`) ejecutables${scaffold}`,
-      en ? `- [ ] Create the minimal main module at ${stack.entry} with the base exported functions (max 40 lines)` : `- [ ] Crear el módulo principal mínimo en ${stack.entry} con las funciones base exportadas (máximo 40 líneas)`,
-      en ? `- [ ] Scaffold the ${stack.label} layout under ${stack.sourceDir}/` : `- [ ] Crear la estructura ${stack.label} en ${stack.sourceDir}/`,
+      en ? `- [ ] Create the minimal main module at ${stack.entry} for ${subject} with the base exported functions (max 35 lines)` : `- [ ] Crear el módulo principal mínimo en ${stack.entry} para ${subject} con las funciones base exportadas (máximo 35 líneas)`,
+      en ? `- [ ] Create the initial domain module in ${stack.sourceDir}/services/domain.${codeExt} for ${subject} (max 35 lines)` : `- [ ] Crear el módulo de dominio inicial en ${stack.sourceDir}/services/domain.${codeExt} para ${subject} (máximo 35 líneas)`,
       en ? '- [ ] Write the README with the goal, the stack and how to run build and tests' : '- [ ] Redactar el README con el objetivo, el stack y cómo ejecutar build y tests',
       '',
       `## Epic: ${t.mainEpic}`,

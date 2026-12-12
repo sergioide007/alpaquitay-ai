@@ -26,7 +26,7 @@ import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform
 import { onboard } from '../core/platform/Onboard';
 import { IdeaInbox } from '../core/reception/IdeaInbox';
 import { unifiedDiff, diffMarkdown } from '../core/harness/FileDiff';
-import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, type TaskStackKey } from '../core/harness/AgentReview';
+import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, type TaskStackKey } from '../core/harness/AgentReview';
 import { guardWrite } from '../core/harness/PolicyGuard';
 import { logDecision } from '../core/harness/DecisionLog';
 import { DocsController } from '../documents/DocsController';
@@ -2061,6 +2061,11 @@ export class MainPanel {
           existingSection +
           `\nOutput ONLY the raw ${language} code. First line must be code, not prose.` +
           ` Write a minimal, complete module with at most 3 small exported functions (maximum 35 lines total). No demo data, no console.log examples, no comments. Ensure every { and ( is closed.` +
+          // Test tasks on Node/TS get a compact node:test template: a 1.5B model
+          // otherwise writes a dozen cases and truncates twice (farmacia-live-5).
+          (isTestTaskTitle(task.title) && (taskStack === null || taskStack === 'node' || taskStack === 'typescript')
+            ? ' Write at most 2 short unit tests (maximum 25 lines total) using node:test and node:assert/strict importing the exported functions from ../src/. No comments, no large mock objects.'
+            : '') +
           (before.trim() !== '' ? ' Output the COMPLETE updated file.' : '')
           : `${masterPrompt}\n\n` +
           `## NOW GENERATE:\n` +
@@ -2092,8 +2097,11 @@ export class MainPanel {
           // for the actual new functionality; if it still changes nothing, discard it
           // instead of asking the user to apply an empty diff.
           let fd = unifiedDiff(targetRel, before, content);
+          // "No real change": identical modulo whitespace — a diff that only adds or
+          // removes blank lines (+0/-1 of pure whitespace) is noise, not a change.
+          const squashWs = (s: string) => s.replace(/\s+/g, '');
           const emptyDiff = (fd.added === 0 && fd.removed === 0) ||
-            (before.trim() !== '' && content.trim() === before.trim());
+            (before.trim() !== '' && squashWs(content) === squashWs(before));
           if (emptyDiff) {
             this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` no tendría cambios (+0/-0) — reintentando pidiendo la funcionalidad nueva...` });
             content = await generateCode(
@@ -2108,7 +2116,7 @@ export class MainPanel {
             }
             fd = unifiedDiff(targetRel, before, content);
             const stillEmpty = (fd.added === 0 && fd.removed === 0) ||
-              (before.trim() !== '' && content.trim() === before.trim());
+              (before.trim() !== '' && squashWs(content) === squashWs(before));
             if (stillEmpty) {
               this._post({ type: 'chat-chunk', content: `\n(!)  \`${targetRel}\` sigue sin cambios tras el reintento — diff vacío descartado.` });
               discardReason = `\`${targetRel}\` no produjo cambios reales`;
@@ -2292,8 +2300,8 @@ export class MainPanel {
       return (
         `## Epic: Base del proyecto — ${domain}\n` +
         `- [ ] Crear ${plan.manifest} con comandos "build" (\`${plan.build}\`) y "test" (\`${plan.test}\`) ejecutables${scaffold}\n` +
-        `- [ ] Crear el módulo principal mínimo en ${plan.entry} con las funciones base exportadas (máximo 40 líneas)\n` +
-        `- [ ] Crear la estructura ${plan.label} en ${plan.sourceDir}/\n` +
+        `- [ ] Crear el módulo principal mínimo en ${plan.entry} para ${domain} con las funciones base exportadas (máximo 35 líneas)\n` +
+        `- [ ] Crear el módulo de dominio inicial en ${plan.sourceDir}/services/domain.${codeExt} para ${domain} (máximo 35 líneas)\n` +
         `- [ ] Redactar el README con el objetivo, el stack y cómo ejecutar build y tests\n\n` +
         `## Epic: Funcionalidad principal — ${domain}\n` +
         `- [ ] Modelar las entidades y reglas de ${domain} en ${plan.sourceDir}\n` +
@@ -4880,7 +4888,16 @@ function onTaskWorkReview(taskId, title, files) { workingTasks.delete(taskId); b
 function onTaskWorkBlocked(taskId, title, blockers) { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.set(taskId, blockers || []); renderBoard(); toast('DoD gate blocked: ' + title + (blockers && blockers.length ? ' · ' + blockers[0] : ''), 'info'); }
 function onTaskWorkDone(taskId, title)    { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.delete(taskId); renderBoard(); toast('Verified: ' + title, 'ok'); }
 function onTaskWorkError(taskId, error)   { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.delete(taskId); renderBoard(); toast('Task error: ' + error, 'err'); }
-function onTaskWorkAbort(taskId, title, reason) { workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.delete(taskId); renderBoard(); addSystemMessage('Aborted: ' + title + ' — ' + reason); }
+function onTaskWorkAbort(taskId, title, reason) {
+  workingTasks.delete(taskId); reviewTasks.delete(taskId); blockedTasks.delete(taskId);
+  // The abort path already posts spec-data with status 'todo'; patch the local copy
+  // too so the card leaves the In Progress column even if ordering ever differs.
+  if (S.spec && S.spec.tasks) {
+    const t = S.spec.tasks.find(x => x.id === taskId);
+    if (t && t.status === 'in-progress') { t.status = 'todo'; t.done = false; }
+  }
+  renderBoard(); addSystemMessage('Aborted: ' + title + ' — ' + reason);
+}
 function showCorrectionForm(taskId, title) {
   hideEmpty();
   const div = document.createElement('div'); div.className = 'msg correction-msg';
