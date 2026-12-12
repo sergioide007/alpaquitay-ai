@@ -26,7 +26,7 @@ import { emptyDebt, applyDelta, debtMarkdown, DEBT_FILE } from '../core/platform
 import { onboard } from '../core/platform/Onboard';
 import { IdeaInbox } from '../core/reception/IdeaInbox';
 import { unifiedDiff, diffMarkdown } from '../core/harness/FileDiff';
-import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isTestFilePath, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, skeletonCodeFor, testSkeletonFor, normalizePackageJsonForNodeEsm, type TaskStackKey, type ReviewReport } from '../core/harness/AgentReview';
+import { reviewDiff, reviewMarkdown, debtBlocksBuild, allowsRewrite, shouldRedirectToTestFile, isTestTaskTitle, isReviewableTestFile, resolveTestFallbackStack, detectTaskStack, normalizeTaskPathForStack, stackConstraintPrompt, deterministicTaskPaths, skeletonCodeFor, testSkeletonFor, normalizePackageJsonForNodeEsm, type TaskStackKey, type ReviewReport } from '../core/harness/AgentReview';
 import { guardWrite } from '../core/harness/PolicyGuard';
 import { logDecision } from '../core/harness/DecisionLog';
 import { DocsController } from '../documents/DocsController';
@@ -1591,11 +1591,16 @@ export class MainPanel {
     const provider = this.aiManager.getActive();
     const blockMsgs = rev.findings.filter(f => f.level === 'block').map(f => f.detail).join('; ');
     if (!blockMsgs) { return 'failed'; }
+    const ext = rel.split('.').pop()?.toLowerCase() ?? '';
+    const isJsFile = /\.[mc]?[jt]sx?$/i.test(rel);
     const language = (({
       ts: 'TypeScript', tsx: 'TSX', js: 'JavaScript', jsx: 'JSX',
       java: 'Java', py: 'Python', go: 'Go', rs: 'Rust', kt: 'Kotlin', cs: 'C#'
-    } as Record<string, string>)[rel.split('.').pop()?.toLowerCase() ?? ''] ?? 'code');
-    const prompt = `Fix this review error in ${rel}: ${blockMsgs}. Rewrite the complete file using pure ES Modules (import/export), no require() or __dirname.\n\nCurrent file content:\n\`\`\`\n${pending.after}\n\`\`\``;
+    } as Record<string, string>)[ext] ?? 'code');
+    const repairHint = isJsFile && nodeEsm
+      ? 'Rewrite the complete file using pure ES Modules (import/export), no require() or __dirname.'
+      : `Rewrite the complete ${language} file fixing all review errors (valid declarations/imports and required test annotations).`;
+    const prompt = `Fix this review error in ${rel}: ${blockMsgs}. ${repairHint}\n\nCurrent file content:\n\`\`\`\n${pending.after}\n\`\`\``;
     let fixed = '';
     let rev2: ReviewReport | null = null;
     if (provider) {
@@ -1609,40 +1614,58 @@ export class MainPanel {
         pending.after = fixed;
         if (diffKey !== `pending-diff:${rel}`) { this._memory.delete('config', diffKey); }
         this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
+        await this._memory.save().catch(() => { });
         this._post({ type: 'chat-chunk', content: `Auto-reparación aplicada a \`${rel}\`: el diff pendiente ya pasa la revisión. Vuelve a pulsar "Revisar y aplicar" para escribirlo.` });
         return 'repaired';
       }
     }
-    // Deterministic fallback: a *.test.* file the model cannot fix gets a real
-    // node:test suite instead of a dead-end diff (farmacia-live-9).
-    const isTestDiff = isTestFilePath(rel) && /\.(?:test|spec)\.[mc]?[jt]sx?$/i.test(rel);
-    if (isTestDiff && nodeEsm) {
-      const entry = await this._detectSrcEntry();
-      const fallback = testSkeletonFor(rel, entry);
+    // Deterministic fallback: a supported test file the model cannot fix gets a
+    // minimal, self-contained suite instead of a dead-end diff.
+    const isTestDiff = isReviewableTestFile(rel);
+    const fallbackStack = isTestDiff ? resolveTestFallbackStack(rel, { nodeEsm }) : null;
+    if (fallbackStack) {
+      const entry = (fallbackStack === 'node' || fallbackStack === 'typescript') ? await this._detectSrcEntry() : '';
+      const fallback = testSkeletonFor(rel, entry, fallbackStack);
       const revFb = reviewDiff(rel, before, fallback, pending.kind === 'document' ? [] : sources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm });
       if (revFb.pass && !revFb.findings.some(f => f.level === 'block')) {
         pending.after = fallback;
         if (diffKey !== `pending-diff:${rel}`) { this._memory.delete('config', diffKey); }
         this._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['diff', 'pending', ...(pending.taskId ? [pending.taskId] : [])] });
-        this._post({ type: 'chat-chunk', content: `Auto-reparación determinista aplicada a \`${rel}\`: se generó una suite \`node:test\` mínima que importa \`${entry}\`. Vuelve a pulsar "Revisar y aplicar" para escribirla.` });
+        await this._memory.save().catch(() => { });
+        const suiteNote = (fallbackStack === 'node' || fallbackStack === 'typescript')
+          ? `se generó una suite \`node:test\` mínima que importa \`${entry}\``
+          : fallbackStack === 'java'
+            ? 'se generó una suite `JUnit 5` mínima y autocontenida'
+            : `se generó una suite de pruebas mínima para \`${fallbackStack}\``;
+        this._post({ type: 'chat-chunk', content: `Auto-reparación determinista aplicada a \`${rel}\`: ${suiteNote}. Vuelve a pulsar "Revisar y aplicar" para escribirla.` });
         return 'repaired';
       }
     }
-    // Last resort for test diffs: never leave a broken *.test.* diff looping —
-    // discard it and tell the webview so the user can retry the task cleanly.
+    // Last resort for test diffs: never leave a broken test diff looping —
+    // discard it and keep board, pending counter and webview consistent.
     if (isTestDiff) {
       this._memory.delete('config', diffKey);
       this._memory.delete('config', `pending-diff:${rel}`);
-      // Keep the board coherent: the card goes back to todo and the webview
-      // re-renders, so nothing stays stuck in review/in-progress.
-      if (pending.taskId) {
+      await this._memory.save().catch(() => { });
+      try {
+        const diff = unifiedDiff(rel, pending.before, pending.after);
+        thoughtStream.fileChange(pending.taskId ?? `discard:${Date.now()}`, rel, 'discarded', diff.diff, diff.added, diff.removed);
+      } catch { /* non-fatal if preview strings are unavailable */ }
+      const remainingForTask = pending.taskId ? this._pendingDiffCountForTask(pending.taskId) : 0;
+      const reason = 'el modelo local no generó una prueba válida para este archivo; diff descartado para no bloquear el flujo';
+      if (pending.taskId && remainingForTask === 0) {
+        this._workedTasks?.delete(pending.taskId);
         try {
-          await this.specManager.setBoardStatus(pending.taskId, 'todo');
+          this.specManager.setBoardStatus(pending.taskId, 'todo');
+          await this._storeGateBlockers(pending.taskId, []);
           await this._sendSpec();
         } catch { /* el abort ya limpia el estado del webview */ }
+        this._post({ type: 'task-work-abort', taskId: pending.taskId, title: pending.taskTitle ?? rel, reason });
+      } else if (pending.taskId && remainingForTask > 0) {
+        this._post({ type: 'task-work-review', taskId: pending.taskId, title: pending.taskTitle ?? rel, files: remainingForTask });
+      } else {
+        this._post({ type: 'task-work-abort', taskId: '', title: pending.taskTitle ?? rel, reason });
       }
-      const reason = 'el modelo local no generó una prueba válida para este archivo; diff descartado para no bloquear el flujo';
-      this._post({ type: 'task-work-abort', taskId: pending.taskId ?? '', title: pending.taskTitle ?? rel, reason });
       this._post({ type: 'chat-chunk', content: `(!) \`${rel}\` siguió bloqueado tras la auto-reparación; descarté el diff pendiente para que no quede en bucle. Vuelve a ejecutar la tarea para reintentarla.` });
       return 'discarded';
     }
@@ -2155,7 +2178,11 @@ export class MainPanel {
         if (shouldRedirectToTestFile(task.title, relPosix)) {
           const m = relPosix.match(/^(.*)\.([A-Za-z0-9]+)$/);
           if (m) {
-            targetRel = `tests/${nodePath.basename(m[1])}.test.${m[2]}`;
+            targetRel = m[2].toLowerCase() === 'java'
+              ? (relPosix.includes('src/main/java/')
+                ? relPosix.replace('src/main/java/', 'src/test/java/').replace(/\.java$/i, 'Test.java')
+                : `src/test/java/${nodePath.basename(m[1])}Test.java`)
+              : `tests/${nodePath.basename(m[1])}.test.${m[2]}`;
             before = '';
             try {
               const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: targetRel }) as { content: string };
@@ -2193,7 +2220,9 @@ export class MainPanel {
           // otherwise writes a dozen cases and truncates twice (farmacia-live-5).
           (isTestTaskTitle(task.title) && (taskStack === null || taskStack === 'node' || taskStack === 'typescript')
             ? ' Write at most 2 short unit tests (maximum 25 lines total) using node:test and node:assert/strict importing the exported functions from ../src/. No comments, no large mock objects.'
-            : '') +
+            : isTestTaskTitle(task.title) && taskStack === 'java'
+              ? ' Write at most 2 short JUnit 5 @Test methods (maximum 30 lines total) using org.junit.jupiter.api.Test and org.junit.jupiter.api.Assertions. No System.out.println, no TODO, no comments.'
+              : '') +
           entryHint +
           (before.trim() !== '' ? ' Output the COMPLETE updated file.' : '')
           : `${masterPrompt}\n\n` +
@@ -2333,6 +2362,7 @@ export class MainPanel {
         this._post({ type: 'chat-chunk', content: `\n\n(!)  No se pudieron escribir los archivos. Verifica que el workspace este abierto y sea accesible.` });
         // Every file was discarded (truncation, guard, error): nothing is pending,
         // so the card goes back to Todo and the "AI is building" banner clears.
+        this._workedTasks.delete(task.id);
         this.specManager.setBoardStatus(task.id, 'todo');
         const taskRef = specData.tasks.find(t => t.id === task.id);
         if (taskRef) { taskRef.done = false; taskRef.status = 'todo'; }
@@ -5057,7 +5087,7 @@ function onTaskWorkAbort(taskId, title, reason) {
     const t = S.spec.tasks.find(x => x.id === taskId);
     if (t && t.status === 'in-progress') { t.status = 'todo'; t.done = false; }
   }
-  renderBoard(); addSystemMessage('Aborted: ' + title + ' — ' + reason);
+  renderBoard(); vscode.postMessage({type:'load-harness'}); addSystemMessage('Aborted: ' + title + ' — ' + reason);
 }
 function showCorrectionForm(taskId, title) {
   hideEmpty();

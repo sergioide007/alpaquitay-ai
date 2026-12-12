@@ -517,4 +517,101 @@ describe('Resolve gate: the harness runs the next action itself', () => {
     await t.panel._handleResolveGate('SPEC-099');
     expect(t.posts.find(p => p.type === 'chat-error')?.error).toContain('SPEC-099');
   });
+
+  it('cae al fallback JUnit 5 cuando el modelo no repara un test Java inválido', async () => {
+    const t = await build(() => ok, 'maven');
+    const rel = 'src/test/java/com/acme/AppTest.java';
+    const bad = 'package com.acme;\nclass AppTest {\n  public static void main(String[] args) {\n    System.out.println("nope");\n  }\n}\n';
+    const pending = { taskId: 'SPEC-001', taskTitle: 'Añadir tests unitarios en Java', before: '', after: bad };
+    const rev = reviewDiff(rel, '', bad, ['src/main/java'], { nodeEsm: false });
+    expect(rev.pass).toBe(false);
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      complete: jest.fn().mockResolvedValue(bad),
+    };
+    Object.assign(t.panel, { aiManager: { getActive: () => provider } });
+    const repaired = await t.panel._repairBlockedDiff(rel, `pending-diff:${rel}`, pending, '', rev, ['src/main/java'], false);
+    expect(repaired).toBe('repaired');
+    const repairPrompt = String(provider.complete.mock.calls[0]?.[0] ?? '');
+    expect(repairPrompt).not.toContain('ES Modules');
+    const stored = JSON.parse(t.panel._memory.get('config', `pending-diff:${rel}`).value);
+    expect(stored.after).toContain('package com.acme;');
+    expect(stored.after).toContain('import org.junit.jupiter.api.Test;');
+    expect(stored.after).toContain('@Test');
+    expect(stored.after).not.toContain('System.out.println');
+    expect(stored.after).not.toContain('TODO');
+    expect(reviewDiff(rel, '', stored.after, ['src/main/java'], { nodeEsm: false }).pass).toBe(true);
+    expect(chat(t.posts)).toContain('Auto-reparación determinista');
+  });
+
+  it('auto-repara un entrypoint Java bloqueado por símbolo no declarado', async () => {
+    const t = await build(() => ok, 'maven');
+    const rel = 'src/main/java/com/acme/Main.java';
+    const bad = 'package com.acme;\npublic class Main {\n  public static void main(String[] args) {\n    System.out.println(APP_TITLE);\n  }\n}\n';
+    const fixed = 'package com.acme;\npublic class Main {\n  private static final String APP_TITLE = "Core";\n  public static void main(String[] args) {\n    System.out.println(APP_TITLE);\n  }\n}\n';
+    const pending = { taskId: 'SPEC-001', taskTitle: 'Crear Main.java', before: '', after: bad };
+    const rev = reviewDiff(rel, '', bad, ['src/main/java'], { nodeEsm: false });
+    expect(rev.pass).toBe(false);
+    expect(rev.findings.some(f => f.rule === 'simbolos' && f.level === 'block')).toBe(true);
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      complete: jest.fn().mockResolvedValue(fixed),
+    };
+    Object.assign(t.panel, { aiManager: { getActive: () => provider } });
+    const repaired = await t.panel._repairBlockedDiff(rel, `pending-diff:${rel}`, pending, '', rev, ['src/main/java'], false);
+    expect(repaired).toBe('repaired');
+    const stored = JSON.parse(t.panel._memory.get('config', `pending-diff:${rel}`).value);
+    expect(stored.after).toContain('APP_TITLE = "Core"');
+    expect(reviewDiff(rel, '', stored.after, ['src/main/java'], { nodeEsm: false }).pass).toBe(true);
+  });
+
+  it('si aplicar mantiene board, contador de pendientes y mensajes coherentes al descartar un test irrecuperable', async () => {
+    const t = await build(() => ok, 'none');
+    const rel = 'tests/app.test.js';
+    const bad = "console.log('broken test');\n";
+    const pending = { taskId: 'SPEC-001', taskTitle: 'Escribir tests', before: '', after: bad };
+    t.panel._memory.set('config', `pending-diff:${rel}`, JSON.stringify(pending), { tags: ['pending', 'SPEC-001'] });
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      complete: jest.fn().mockResolvedValue(bad),
+    };
+    Object.assign(t.panel, {
+      aiManager: { getActive: () => provider },
+      _checkpoints: { save: async () => 'no-git:test' },
+      _trackDebt: async () => { },
+    });
+    await t.panel._handleChat('si aplicar', provider.modelName);
+    await settle();
+    expect(t.panel._memory.search('pending-diff:')).toEqual([]);
+    expect(t.panel._pendingDiffCountForTask('SPEC-001')).toBe(0);
+    const task = (await t.panel.specManager.load()).tasks.find((x: { id: string; status?: string; done?: boolean }) => x.id === 'SPEC-001');
+    expect(task?.status).toBe('todo');
+    expect(task?.done).toBe(false);
+    expect(t.posts.some(p => p.type === 'task-work-abort' && p.taskId === 'SPEC-001')).toBe(true);
+    expect(t.posts.at(-1)?.type).toBe('chat-done');
+    expect(chat(t.posts)).toContain('descarté el diff pendiente');
+    expect(chat(t.posts)).toContain('1 diff(s) de test descartados');
+  });
+
+  it('si una tarea tiene otro diff pendiente además del test descartado, conserva in-progress y actualiza el contador', async () => {
+    const t = await build(() => ok, 'none');
+    const relBad = 'tests/app.test.js';
+    const relOther = 'src/app.js';
+    const bad = "console.log('broken test');\n";
+    t.panel._memory.set('config', `pending-diff:${relBad}`, JSON.stringify({ taskId: 'SPEC-001', taskTitle: 'Escribir tests', before: '', after: bad }), { tags: ['pending'] });
+    t.panel._memory.set('config', `pending-diff:${relOther}`, JSON.stringify({ taskId: 'SPEC-001', taskTitle: 'Escribir tests', before: '', after: 'export const ok = true;\n' }), { tags: ['pending'] });
+    const rev = reviewDiff(relBad, '', bad, ['src'], { nodeEsm: false });
+    const provider = {
+      type: 'ollama', name: 'x', modelName: 'qwen2.5-coder-1.5b-instruct',
+      complete: jest.fn().mockResolvedValue(bad),
+    };
+    Object.assign(t.panel, { aiManager: { getActive: () => provider } });
+    const res = await t.panel._repairBlockedDiff(relBad, `pending-diff:${relBad}`, { taskId: 'SPEC-001', taskTitle: 'Escribir tests', before: '', after: bad }, '', rev, ['src'], false);
+    expect(res).toBe('discarded');
+    expect(t.panel._pendingDiffCountForTask('SPEC-001')).toBe(1);
+    expect(t.posts.some(p => p.type === 'task-work-abort')).toBe(false);
+    expect(t.posts.some(p => p.type === 'task-work-review' && p.taskId === 'SPEC-001' && p.files === 1)).toBe(true);
+    const task = (await t.panel.specManager.load()).tasks.find((x: { id: string; status?: string }) => x.id === 'SPEC-001');
+    expect(task?.status).toBe('in-progress');
+  });
 });

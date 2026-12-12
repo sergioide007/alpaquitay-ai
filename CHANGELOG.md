@@ -8,6 +8,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.15.0] — 2026-12-12
+
+### Added
+- **Deterministic JUnit 5 test fallback & extensible test-skeleton registry.** `AgentReview.ts` introduces `TEST_SKELETON_BUILDERS`, `resolveTestFallbackStack`, `isJavaTestFile`, and `isReviewableTestFile`: Node ESM keeps its exact `node:test` + `node:assert/strict` suite, while Java test paths (`src/test/...`, `tests/...`, `*Test.java`, `*.test.java`) now fall back to a minimal, self-contained JUnit 5 `@Test` class (package-aware under `src/test/java/...`, without `System.out.println` or `TODO`). Extensible base skeletons are also wired for `python` and `go`.
+- **Undeclared-symbol gate for Java entrypoints.** `reviewDiff` now inspects Java entrypoints (`Main.java`, `Application.java`, `*Application.java`, `App.java`, `Server.java`, `Cli.java`, or classes with `main(...)`) via `undeclaredJavaIdentifiers` and `ENTRYPOINT_SYMBOL_ANALYZERS`, blocking undeclared `UPPER_SNAKE_CASE` constants and unimported/undeclared calls, member bases, and method references before writing while handling `package`/`import` (including `java.util.*` / `java.io.*` wildcards), `java.lang.*`, `var`, generics, lambdas, `enum`, and `record`.
+- **Language-aware test validation in `reviewDiff`.** Java, Python, and Go test files check for their native test markers (`@Test`, `def test_*`, `func Test*`) instead of triggering JS `test()`/`src/` import blocks; `System.out.print`/`println` is covered by the hygiene rule.
+
+### Changed
+- **Consistent discard and board state across languages.** `_repairBlockedDiff` in `MainPanel.ts` adapts its LLM repair prompt by language (no longer asking Java files for ES Modules), saves memory on repair/discard, emits `fileChange(..., 'discarded', ...)`, checks remaining pending diffs for the task before resetting board status to `todo` and emitting `task-work-abort` (preserving `in-progress` + updated `task-work-review` count when other pending diffs remain), clears `_workedTasks` / `dod-blockers` on abort so tasks can be retried cleanly, and refreshes `load-harness` from the webview `onTaskWorkAbort` handler.
+- **Marketplace architecture readiness documented.** `README.md` now records current harness enforcement (Node ESM, Java, initial Python/Go) versus pending gaps across the 16 Supported Project Architectures (Clean Architecture DIP layer checks in Java/Spring/`react-clean`, framework-specific test skeletons/entrypoint analyzers, and multi-root monorepo gates for `spring-fullstack`/`react-node`).
+
+---
+
 ## [3.14.0] — 2026-12-11
 
 ### Added

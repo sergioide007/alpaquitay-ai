@@ -8,8 +8,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.85.0-blue)](https://github.com/sergioide007/alpaquitay-ai/releases)
-[![Version](https://img.shields.io/badge/version-3.14.0-green)](./CHANGELOG.md)
-[![Tests](https://img.shields.io/badge/tests-986%20passing-brightgreen)](./package.json)
+[![Version](https://img.shields.io/badge/version-3.15.0-green)](./CHANGELOG.md)
+[![Tests](https://img.shields.io/badge/tests-996%20passing-brightgreen)](./package.json)
 [![Marketplace](https://img.shields.io/badge/VS%20Marketplace-published-green)](https://marketplace.visualstudio.com/items?itemName=alpaquitay-ai.alpaquitay-ai)
 [![Open VSX](https://img.shields.io/badge/Open%20VSX-published-green)](https://open-vsx.org/extension/alpaquitay-ai/alpaquitay-ai)
 [![Stars](https://img.shields.io/github/stars/sergioide007/alpaquitay-ai?style=social)](https://github.com/sergioide007/alpaquitay-ai/stargazers)
@@ -597,7 +597,16 @@ Alpaquitay auto-detects the stack from project files and generates architecture-
 | `python-package` | `pyproject.toml` | package/__init__.py | PEP 517 |
 | `react-native` | `package.json` (expo) | src/screens/components | React Navigation |
 
-All Java projects follow **Clean Architecture** (Robert C. Martin) with strict dependency inversion: `infrastructure → application → domain`.
+All Java projects follow **Clean Architecture** (Robert C. Martin) with strict dependency inversion (`infrastructure → application → domain`) in project templates and prompts.
+
+### Harness Resilience Status (`v3.15.0`)
+
+All 16 styles above have project detection, directory templates, and architecture prompts (`ProjectTemplates.ts` + `MasterPrompts.ts`), as well as package-manager contract commands (`PlatformContract.ts`). Pre-apply review, deterministic test fallbacks, and entrypoint symbol checks currently stand as follows:
+
+- **Node ESM (`express-api`, greenfield Node):** Full end-to-end hardening — ESM `package.json` normalization, `node:http` entrypoint skeleton, `node:test` + `node:assert/strict` fallback, ESM/CJS guard, JS/TS entrypoint undeclared-symbol gate, and empty-suite detection (`zeroTestsRan`).
+- **Java (`java-maven`, `java-gradle`, `spring-fullstack` backend):** Stack detection and extension lock, `src/test/...` / `*Test.java` / `*.test.java` recognition, JUnit 5 `@Test` review rule, deterministic self-contained JUnit 5 fallback, and undeclared-symbol blocking on Java entrypoints (`Main.java`, `Application.java`, `*Application.java`, classes with `main`).
+- **Python (`django`, `flask`, `python-package`) & Go (`go-api`):** Initial test-file recognition (`test_*.py`, `*_test.py`, `*_test.go`), minimal test-case presence checks (`def test_*` / `func Test*`), and extensible base skeletons in `TEST_SKELETON_BUILDERS`.
+- **Pending for future iterations:** Static Clean Architecture DIP import-direction enforcement across `domain`/`application`/`infrastructure` layers (`java-maven`, `java-gradle`, `spring-fullstack`, `react-clean`); entrypoint symbol analysis for Go/Python/C#; framework-specific test skeletons (`pytest`/Django/Flask, xUnit for `csharp-webapi`, Vitest/Jest/Testing Library for `react-spa`, `react-clean`, `react-node`, `nextjs`, `vue-spa`, `angular`, `react-native`); and multi-root monorepo build/test gates (`spring-fullstack`, `react-node`).
 
 ---
 ## Commands & Shortcuts

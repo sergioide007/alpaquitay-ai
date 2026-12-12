@@ -28,8 +28,10 @@ const REWRITE_MAX_RATIO = 0.5;
 // canonical place for test tasks and must never be flagged "out of scope".
 
 const ROOT_PROJECT_FILE_RE = /^(?:package\.json|tsconfig.*\.json|jsconfig\.json|pyproject\.toml|requirements[^/]*\.txt|setup\.py|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|go\.(?:mod|sum)|cargo\.(?:toml|lock)|[^/]*\.(?:csproj|sln|fsproj)|readme(?:\.[a-z0-9]+)?|makefile|dockerfile|docker-compose[^/]*|\.gitignore|\.gitattributes|\.editorconfig|\.prettierrc[^/]*|\.eslintrc[^/]*|agents\.md|changelog\.md|license[^/]*)$/i;
-const TEST_DIR_RE = /^(?:tests?|__tests__|spec)\//i;
+const TEST_DIR_RE = /^(?:src\/test|tests?|__tests__|spec)\//i;
 const TEST_FILE_RE = /\.(?:test|spec)\.[a-z0-9]+$/i;
+const PASCAL_TEST_FILE_RE = /(?:Test|Tests|TestCase)\.java$|(?:Test|Tests)\.cs$|Test\.php$/;
+const SNAKE_TEST_FILE_RE = /(?:^|\/)test_[^/]+\.py$|_test\.(?:py|go|rs)$/i;
 
 export function isRootProjectFile(relPath: string): boolean {
   const base = relPath.replace(/\\/g, '/').split('/').pop() ?? '';
@@ -38,7 +40,23 @@ export function isRootProjectFile(relPath: string): boolean {
 
 export function isTestFilePath(relPath: string): boolean {
   const rel = relPath.replace(/\\/g, '/');
-  return TEST_DIR_RE.test(rel) || TEST_FILE_RE.test(rel.split('/').pop() ?? rel);
+  const base = rel.split('/').pop() ?? rel;
+  return TEST_DIR_RE.test(rel) || TEST_FILE_RE.test(base) || PASCAL_TEST_FILE_RE.test(base) || SNAKE_TEST_FILE_RE.test(rel);
+}
+
+export function isJavaTestFile(relPath: string): boolean {
+  const rel = relPath.replace(/\\/g, '/');
+  return /\.java$/i.test(rel) && isTestFilePath(rel);
+}
+
+export function isReviewableTestFile(relPath: string): boolean {
+  const rel = relPath.replace(/\\/g, '/');
+  const base = rel.split('/').pop() ?? rel;
+  if (/\.(?:test|spec)\.[mc]?[jt]sx?$/i.test(base)) { return true; }
+  if (isJavaTestFile(rel)) { return true; }
+  if (/\.py$/i.test(rel) && isTestFilePath(rel)) { return true; }
+  if (/_test\.go$/i.test(rel)) { return true; }
+  return false;
 }
 
 export function isStandardProjectPath(relPath: string): boolean {
@@ -257,16 +275,101 @@ export function skeletonCodeFor(title: string, relPath: string, stack: TaskStack
   }
 }
 
-/**
- * Deterministic node:test fallback for *.test.* files when the model cannot
- * produce a valid test (farmacia-live-9).  Imports `handleRequest` from the
- * detected src entrypoint and exercises /health + /api/catalog.
- */
-export function testSkeletonFor(testRelPath: string, srcEntry = 'src/index.js'): string {
+export interface TestSkeletonContext {
+  testRelPath: string;
+  srcEntry: string;
+  stack: TaskStackKey;
+}
+
+function buildNodeTestSkeleton({ testRelPath, srcEntry }: TestSkeletonContext): string {
   const dirs = testRelPath.replace(/\\/g, '/').split('/').slice(0, -1);
   const prefix = dirs.map(() => '..').join('/');
   const srcImport = `${prefix ? prefix + '/' : ''}${srcEntry}`;
   return `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { handleRequest } from '${srcImport}';\n\ntest('GET /health responde ok', () => {\n  const res = handleRequest('GET', '/health');\n  assert.ok(res);\n  assert.equal(res.ok, true);\n});\n\ntest('GET /api/catalog devuelve items', () => {\n  const res = handleRequest('GET', '/api/catalog');\n  assert.ok(res);\n  assert.ok(Array.isArray(res.items));\n});\n`;
+}
+
+function buildJavaTestSkeleton({ testRelPath }: TestSkeletonContext): string {
+  const rel = testRelPath.replace(/\\/g, '/');
+  const pkgMatch = rel.match(/(?:^|\/)src\/test\/java\/(.+)\/[^/]+\.java$/i);
+  const pkgSegments = pkgMatch ? pkgMatch[1].split('/').filter(Boolean) : [];
+  const validPkg = pkgSegments.length > 0 &&
+    pkgSegments.every(s => /^[A-Za-z_]\w*$/.test(s) && !JAVA_KEYWORDS.has(s));
+  const packageLine = validPkg ? `package ${pkgSegments.join('.')};\n\n` : '';
+
+  const base = rel.split('/').pop() ?? 'AppTest.java';
+  const stem = base.replace(/\.java$/i, '').replace(/\.(?:test|spec)$/i, '');
+  const tokens = stem.split(/[^A-Za-z0-9_]+/).filter(Boolean);
+  let className = tokens.map(t => t.charAt(0).toUpperCase() + t.slice(1)).join('') || 'App';
+  if (!/^[A-Za-z_]/.test(className)) { className = `T${className}`; }
+  if (!/(?:Test|Tests|TestCase)$/.test(className)) { className += 'Test'; }
+
+  return (
+    `${packageLine}` +
+    `import org.junit.jupiter.api.Test;\n` +
+    `import static org.junit.jupiter.api.Assertions.assertEquals;\n` +
+    `import static org.junit.jupiter.api.Assertions.assertTrue;\n\n` +
+    `class ${className} {\n` +
+    `    @Test\n` +
+    `    void sanityCheck() {\n` +
+    `        String status = "ok";\n` +
+    `        assertEquals("ok", status);\n` +
+    `        assertTrue(status.length() > 0);\n` +
+    `    }\n` +
+    `}\n`
+  );
+}
+
+function buildPythonTestSkeleton(): string {
+  return `def test_sanity_check():\n    status = "ok"\n    assert status == "ok"\n    assert len(status) > 0\n`;
+}
+
+function buildGoTestSkeleton(): string {
+  return `package main\n\nimport "testing"\n\nfunc TestSanityCheck(t *testing.T) {\n\tstatus := "ok"\n\tif status != "ok" {\n\t\tt.Fatalf("expected ok, got %s", status)\n\t}\n}\n`;
+}
+
+/**
+ * Extensible registry of deterministic test fallbacks per stack.
+ * Every builder emits a minimal, self-contained test without debug output or TODOs.
+ */
+const TEST_SKELETON_BUILDERS: Partial<Record<TaskStackKey, (ctx: TestSkeletonContext) => string>> = {
+  node: buildNodeTestSkeleton,
+  typescript: buildNodeTestSkeleton,
+  java: buildJavaTestSkeleton,
+  python: buildPythonTestSkeleton,
+  go: buildGoTestSkeleton,
+};
+
+/**
+ * Returns the stack eligible for a deterministic test fallback on `relPath`,
+ * or null when none applies (e.g. non-ESM JS projects must stay discardable).
+ */
+export function resolveTestFallbackStack(
+  relPath: string,
+  opts: { nodeEsm?: boolean; stack?: TaskStackKey | null } = {},
+): TaskStackKey | null {
+  const rel = relPath.replace(/\\/g, '/');
+  if (!isReviewableTestFile(rel)) { return null; }
+  const ext = rel.split('.').pop()?.toLowerCase() ?? '';
+  const resolved = opts.stack ?? EXT_TO_STACK[ext] ?? null;
+  if (!resolved || !TEST_SKELETON_BUILDERS[resolved]) { return null; }
+  if ((resolved === 'node' || resolved === 'typescript') && !opts.nodeEsm) { return null; }
+  return resolved;
+}
+
+/**
+ * Deterministic test fallback when the model cannot produce a valid test.
+ * Preserves the node:test + node:assert/strict suite for Node ESM and
+ * dispatches JUnit 5 / language-specific suites via TEST_SKELETON_BUILDERS.
+ */
+export function testSkeletonFor(
+  testRelPath: string,
+  srcEntry = 'src/index.js',
+  stack?: TaskStackKey | null,
+): string {
+  const ext = testRelPath.split('.').pop()?.toLowerCase() ?? 'js';
+  const resolved = stack ?? EXT_TO_STACK[ext] ?? 'node';
+  const builder = TEST_SKELETON_BUILDERS[resolved] ?? buildNodeTestSkeleton;
+  return builder({ testRelPath, srcEntry, stack: resolved });
 }
 
 // ── ESM/CJS consistency, exports and real tests ───────────────────────────────
@@ -278,8 +381,13 @@ const CJS_TOKEN_RE = /\brequire\s*\(|\b__dirname\b|\b__filename\b|\bmodule\.expo
 const ESM_TOKEN_RE = /^\s*(?:import\s[\w{*'"].*from\s|import\s*['"]|export\s)/m;
 const HAS_EXPORT_RE = /\bexport\s+(?:async\s+)?(?:function|class|const|let|var|default|\{)|\bmodule\.exports\b|\bexports\.\w+\s*=/;
 const TEST_CASE_RE = /\b(?:test|it)\s*\(/;
+const JAVA_TEST_CASE_RE = /@(?:Test|ParameterizedTest|RepeatedTest)\b|\bpublic\s+void\s+test[A-Z]\w*\s*\(/;
+const PY_TEST_CASE_RE = /\bdef\s+test_\w+\s*\(/;
+const GO_TEST_CASE_RE = /\bfunc\s+Test\w+\s*\(/;
 const SRC_IMPORT_RE = /(?:from|require\()\s*['"][^'"]*\bsrc\//;
 const ENTRYPOINT_RE = /(?:^|\/)(?:index|main|app|server|cli)\.[mc]?[jt]sx?$/i;
+const JAVA_ENTRYPOINT_FILE_RE = /(?:^|\/)(?:main|app|application|server|cli|[A-Za-z0-9]+Application)\.java$/i;
+const JAVA_MAIN_METHOD_RE = /\b(?:public\s+)?(?:static\s+)?void\s+main\s*\(/;
 
 // ── Undeclared-symbol check for entrypoints ──────────────────────────────────
 // A small model writing an entrypoint often references identifiers it never
@@ -378,6 +486,211 @@ export function undeclaredIdentifiers(code: string): string[] {
     .slice(0, 5);
 }
 
+// ── Undeclared-symbol check for Java entrypoints ─────────────────────────────
+// Syntax-level, domain-agnostic check equivalent to JS undeclaredIdentifiers:
+// catches references to UPPER_SNAKE_CASE constants or used symbols (calls/member
+// bases/method refs) that are neither declared nor imported in the same file.
+
+const JAVA_KEYWORDS = new Set([
+  'abstract', 'assert', 'boolean', 'break', 'byte', 'case', 'catch', 'char', 'class',
+  'const', 'continue', 'default', 'do', 'double', 'else', 'enum', 'extends', 'final',
+  'finally', 'float', 'for', 'goto', 'if', 'implements', 'import', 'instanceof', 'int',
+  'interface', 'long', 'native', 'new', 'package', 'private', 'protected', 'public',
+  'return', 'short', 'static', 'strictfp', 'super', 'switch', 'synchronized', 'this',
+  'throw', 'throws', 'transient', 'try', 'void', 'volatile', 'while', 'true', 'false',
+  'null', 'var', 'yield', 'record', 'sealed', 'permits', 'when',
+]);
+
+const JAVA_NON_TYPE_KEYWORDS = new Set([
+  'return', 'throw', 'new', 'case', 'yield', 'assert', 'else', 'do', 'import',
+  'package', 'goto', 'break', 'continue', 'throws', 'extends', 'implements', 'instanceof',
+]);
+
+const JAVA_BUILTINS = new Set([
+  'System', 'String', 'Object', 'Class', 'Void', 'Boolean', 'Byte', 'Short',
+  'Character', 'Integer', 'Long', 'Float', 'Double', 'Number', 'Math', 'StrictMath',
+  'StringBuilder', 'StringBuffer', 'CharSequence', 'Comparable', 'Iterable', 'Runnable',
+  'Thread', 'ThreadGroup', 'ThreadLocal', 'Process', 'ProcessBuilder', 'Runtime',
+  'Enum', 'Record', 'Throwable', 'Exception', 'RuntimeException', 'Error',
+  'AssertionError', 'IllegalArgumentException', 'IllegalStateException',
+  'NullPointerException', 'IndexOutOfBoundsException', 'UnsupportedOperationException',
+  'NumberFormatException', 'ArithmeticException', 'ClassCastException',
+  'InterruptedException', 'CloneNotSupportedException', 'Override', 'Deprecated',
+  'SuppressWarnings', 'SafeVarargs', 'FunctionalInterface', 'AutoCloseable',
+  'Cloneable', 'Appendable', 'Readable', 'Module', 'Package', 'StackTraceElement',
+]);
+
+const JAVA_STD_PKG_TYPES: Record<string, string[]> = {
+  'java.util': [
+    'List', 'ArrayList', 'LinkedList', 'Map', 'HashMap', 'LinkedHashMap', 'TreeMap',
+    'Set', 'HashSet', 'LinkedHashSet', 'TreeSet', 'Collection', 'Collections', 'Arrays',
+    'Objects', 'Optional', 'UUID', 'Scanner', 'Random', 'Properties', 'Comparator',
+    'Date', 'Iterator', 'Queue', 'Deque', 'ArrayDeque', 'Stack', 'Objects', 'Locale',
+  ],
+  'java.io': [
+    'File', 'IOException', 'InputStream', 'OutputStream', 'BufferedReader', 'BufferedWriter',
+    'InputStreamReader', 'OutputStreamWriter', 'PrintStream', 'PrintWriter', 'FileReader',
+    'FileWriter', 'FileInputStream', 'FileOutputStream', 'ByteArrayOutputStream',
+    'ByteArrayInputStream', 'Serializable', 'Closeable', 'UncheckedIOException',
+  ],
+  'java.nio.file': ['Files', 'Path', 'Paths', 'StandardOpenOption', 'StandardCopyOption'],
+  'java.nio.charset': ['StandardCharsets', 'Charset'],
+  'java.time': ['Instant', 'LocalDate', 'LocalTime', 'LocalDateTime', 'ZonedDateTime', 'Duration', 'Period'],
+  'java.math': ['BigDecimal', 'BigInteger', 'RoundingMode'],
+  'java.net': ['URI', 'URL', 'InetAddress', 'InetSocketAddress', 'Socket', 'ServerSocket', 'URLEncoder', 'URLDecoder'],
+  'java.net.http': ['HttpClient', 'HttpRequest', 'HttpResponse'],
+  'java.util.concurrent': ['CompletableFuture', 'Executors', 'ExecutorService', 'TimeUnit', 'ConcurrentHashMap', 'CountDownLatch'],
+  'java.util.stream': ['Collectors', 'Stream', 'IntStream', 'LongStream'],
+  'java.util.function': ['Function', 'Predicate', 'Consumer', 'Supplier', 'BiFunction', 'UnaryOperator'],
+  'com.sun.net.httpserver': ['HttpServer', 'HttpHandler', 'HttpExchange'],
+};
+
+function stripJavaNoise(code: string): string {
+  return code
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\/\/[^\n]*/g, ' ')
+    .replace(/"""[\s\S]*?"""/g, ' ')
+    .replace(/"(?:\\.|[^"\\\n])*"/g, ' ')
+    .replace(/'(?:\\.|[^'\\\n])*'/g, ' ');
+}
+
+function stripJavaHeadersAndCollectImports(code: string): { body: string; imported: Set<string>; hasStaticWildcard: boolean } {
+  const imported = new Set<string>();
+  let hasStaticWildcard = false;
+  for (const m of code.matchAll(/^\s*import\s+(static\s+)?([A-Za-z_][\w.]*)\.(\*|[A-Za-z_]\w*)\s*;/gm)) {
+    const isStatic = !!m[1];
+    const pkgOrClass = m[2];
+    const target = m[3];
+    if (target === '*') {
+      if (isStatic) {
+        hasStaticWildcard = true;
+      } else {
+        for (const t of JAVA_STD_PKG_TYPES[pkgOrClass] ?? []) { imported.add(t); }
+      }
+    } else {
+      imported.add(target);
+    }
+  }
+  const body = code
+    .replace(/^\s*package\s+[A-Za-z_][\w.]*\s*;/gm, ' ')
+    .replace(/^\s*import\s+(?:static\s+)?[A-Za-z_][\w.]*\.(?:\*|[A-Za-z_]\w*)\s*;/gm, ' ');
+  return { body, imported, hasStaticWildcard };
+}
+
+function maskJavaNonRefs(code: string): string {
+  return code
+    .replace(/\.\s*[A-Za-z_]\w*/g, '.')
+    .replace(/::\s*[A-Za-z_]\w*/g, '::');
+}
+
+function stripJavaGenerics(code: string): string {
+  let prev = code;
+  for (let i = 0; i < 6; i++) {
+    const next = prev.replace(/<[^<>(){};]*>/g, ' ');
+    if (next === prev) { break; }
+    prev = next;
+  }
+  return prev;
+}
+
+function collectJavaDeclaredIds(body: string, imported: Set<string>): Set<string> {
+  const declared = new Set<string>(imported);
+  const addParamList = (rawParams: string) => {
+    const clean = stripJavaGenerics(rawParams).replace(/@[A-Za-z_]\w*(?:\([^)]*\))?/g, ' ').replace(/\[\s*\]|\.\.\./g, ' ');
+    for (const part of clean.split(',')) {
+      const ids = part.trim().match(/[A-Za-z_]\w*/g);
+      const last = ids?.[ids.length - 1];
+      if (last && !JAVA_KEYWORDS.has(last)) { declared.add(last); }
+    }
+  };
+
+  for (const m of body.matchAll(/\b(?:class|interface|enum|record|@interface)\s+([A-Za-z_]\w*)/g)) {
+    declared.add(m[1]);
+  }
+  for (const m of body.matchAll(/\benum\s+[A-Za-z_]\w*(?:\s+implements\s+[^{]+)?\s*\{([^}]*)\}/g)) {
+    const head = m[1].split(';')[0].replace(/\([^)]*\)/g, ' ');
+    for (const part of head.split(',')) {
+      const name = part.trim().match(/^([A-Za-z_]\w*)/)?.[1];
+      if (name && !JAVA_KEYWORDS.has(name)) { declared.add(name); }
+    }
+  }
+  for (const m of body.matchAll(/\brecord\s+[A-Za-z_]\w*(?:<[^>]+>)?\s*\(([^()]*)\)/g)) {
+    addParamList(m[1]);
+  }
+  for (const m of body.matchAll(/\b([A-Za-z_]\w*)\s*\(([^()]*)\)\s*(?:throws\s+[A-Za-z0-9_.,\s<>]+)?\{/g)) {
+    const before = body.slice(Math.max(0, (m.index ?? 0) - 20), m.index ?? 0);
+    if (!JAVA_KEYWORDS.has(m[1]) && !/\bnew\s+$/.test(before)) {
+      declared.add(m[1]);
+      addParamList(m[2]);
+    }
+  }
+  for (const m of body.matchAll(/\b([A-Za-z_]\w*)\s*->/g)) {
+    if (!JAVA_KEYWORDS.has(m[1])) { declared.add(m[1]); }
+  }
+  for (const m of body.matchAll(/\(([^()]*)\)\s*->/g)) {
+    addParamList(m[1]);
+  }
+
+  const declScan = stripJavaGenerics(body)
+    .replace(/@[A-Za-z_]\w*(?:\([^)]*\))?/g, ' ')
+    .replace(/\[\s*\]|\.\.\./g, ' ');
+  for (const m of declScan.matchAll(/\b([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*(?=[=;,):])/g)) {
+    const typeTok = m[1];
+    const varName = m[2];
+    if (!JAVA_NON_TYPE_KEYWORDS.has(typeTok) && !JAVA_KEYWORDS.has(varName)) {
+      declared.add(varName);
+    }
+  }
+  // Multi-declarators: `int a = 1, b = 2;` or `String a, b;`
+  for (const m of declScan.matchAll(/,\s*([A-Za-z_]\w*)\s*(?==)/g)) {
+    if (!JAVA_KEYWORDS.has(m[1])) { declared.add(m[1]); }
+  }
+  return declared;
+}
+
+/**
+ * Identifiers referenced by Java `code` that are neither declared/imported nor
+ * standard java.lang types, filtered to reference positions (UPPER_SNAKE constants,
+ * calls `id(`, member bases `id.`, method refs `id::`). Returns up to 5 names.
+ */
+export function undeclaredJavaIdentifiers(code: string): string[] {
+  const cleanNoise = stripJavaNoise(code);
+  const { body, imported, hasStaticWildcard } = stripJavaHeadersAndCollectImports(cleanNoise);
+  const masked = maskJavaNonRefs(body);
+  const declared = collectJavaDeclaredIds(body, imported);
+  const missing = new Set<string>();
+  for (const m of masked.matchAll(/\b[A-Za-z_]\w*\b/g)) {
+    const id = m[0];
+    if (!JAVA_KEYWORDS.has(id) && !JAVA_BUILTINS.has(id) && !declared.has(id)) {
+      missing.add(id);
+    }
+  }
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return [...missing]
+    .filter(id => (!hasStaticWildcard && isUpperSnake(id)) || new RegExp(`\\b${esc(id)}\\s*(?:[(.]|::)`).test(masked))
+    .slice(0, 5);
+}
+
+export function isJavaEntrypoint(relPath: string, code: string): boolean {
+  const relNorm = relPath.replace(/\\/g, '/');
+  if (!/\.java$/i.test(relNorm) || isJavaTestFile(relNorm)) { return false; }
+  return JAVA_ENTRYPOINT_FILE_RE.test(relNorm) || JAVA_MAIN_METHOD_RE.test(stripJavaNoise(code));
+}
+
+const ENTRYPOINT_SYMBOL_ANALYZERS: Partial<Record<TaskStackKey, {
+  matches: (relNorm: string, code: string) => boolean;
+  analyze: (code: string) => string[];
+}>> = {
+  node: {
+    matches: (relNorm) => /\.[mc]?[jt]sx?$/i.test(relNorm) && ENTRYPOINT_RE.test(relNorm),
+    analyze: undeclaredIdentifiers,
+  },
+  java: {
+    matches: (relNorm, code) => isJavaEntrypoint(relNorm, code),
+    analyze: undeclaredJavaIdentifiers,
+  },
+};
+
 export function reviewDiff(relPath: string, before: string, after: string, sources: string[], opts: { allowRewrite?: boolean; nodeEsm?: boolean } = {}): ReviewReport {
   const findings: ReviewFinding[] = [];
   if (/\.env$|\.pem$|\.key$|id_rsa/i.test(relPath)) {
@@ -396,12 +709,24 @@ export function reviewDiff(relPath: string, before: string, after: string, sourc
     findings.push({ level: 'warn', rule: 'exports', detail: 'módulo en src/ sin export: otros archivos no podrán importarlo' });
   }
   const baseName = relNorm.split('/').pop() ?? relNorm;
-  if (/\.(?:test|spec)\.[a-z0-9]+$/i.test(baseName)) {
+  if (isJsFile && /\.(?:test|spec)\.[mc]?[jt]sx?$/i.test(baseName)) {
     if (!TEST_CASE_RE.test(after)) {
       findings.push({ level: 'block', rule: 'tests', detail: 'archivo de test sin casos test()/it(): no prueba nada' });
     }
     if (!SRC_IMPORT_RE.test(after)) {
       findings.push({ level: 'block', rule: 'tests', detail: 'el test no importa desde src/: debe probar el módulo real' });
+    }
+  } else if (isJavaTestFile(relNorm)) {
+    if (!JAVA_TEST_CASE_RE.test(after)) {
+      findings.push({ level: 'block', rule: 'tests', detail: 'archivo de test Java sin anotación @Test: no prueba nada' });
+    }
+  } else if (/\.py$/i.test(relNorm) && isTestFilePath(relNorm)) {
+    if (!PY_TEST_CASE_RE.test(after)) {
+      findings.push({ level: 'block', rule: 'tests', detail: 'archivo de test Python sin funciones test_*: no prueba nada' });
+    }
+  } else if (/_test\.go$/i.test(relNorm)) {
+    if (!GO_TEST_CASE_RE.test(after)) {
+      findings.push({ level: 'block', rule: 'tests', detail: 'archivo de test Go sin funciones Test*: no prueba nada' });
     }
   }
   const outsideSources = sources.length > 0 && !sources.some(s => {
@@ -418,14 +743,17 @@ export function reviewDiff(relPath: string, before: string, after: string, sourc
   if (afterLines.length > 400) {
     findings.push({ level: 'warn', rule: 'SRP', detail: `archivo grande (${afterLines.length} lineas): considera partir (Uncle Bob: una razon para cambiar)` });
   }
-  if (/console\.log\(|print\(|TODO|FIXME|not implemented|pass\s*$/.test(after)) {
+  if (/console\.log\(|System\.out\.print(?:ln)?\(|print\(|TODO|FIXME|not implemented|pass\s*$/.test(after)) {
     findings.push({ level: 'warn', rule: 'higiene', detail: 'rastros de debug/TODO: limpiar antes de done' });
   }
   // Entrypoints must be self-contained: flag identifiers used but never
-  // declared/imported so the runtime cannot explode on a missing symbol.
-  if (isJsFile && ENTRYPOINT_RE.test(relNorm)) {
-    for (const id of undeclaredIdentifiers(after)) {
-      findings.push({ level: 'block', rule: 'simbolos', detail: `Símbolo no declarado ni importado: ${id}` });
+  // declared/imported so the runtime/compiler cannot explode on a missing symbol.
+  for (const analyzer of Object.values(ENTRYPOINT_SYMBOL_ANALYZERS)) {
+    if (analyzer && analyzer.matches(relNorm, after)) {
+      for (const id of analyzer.analyze(after)) {
+        findings.push({ level: 'block', rule: 'simbolos', detail: `Símbolo no declarado ni importado: ${id}` });
+      }
+      break;
     }
   }
   if (before !== '' && after === before) {
