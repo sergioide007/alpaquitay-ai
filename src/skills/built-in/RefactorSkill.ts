@@ -16,7 +16,8 @@ export class RefactorSkill implements Skill {
     }
 
     const fileData = await ctx.mcp.executeTool('filesystem', 'read_file', {
-      path: filePath
+      path: filePath,
+      full: true,
     }) as { content: string };
 
     const objective = goal ?? 'Improve readability, apply SOLID principles, reduce complexity';

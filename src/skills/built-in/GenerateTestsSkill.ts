@@ -152,6 +152,7 @@ export class GenerateTestsSkill implements Skill {
 
     const fileData = await ctx.mcp.executeTool('filesystem', 'read_file', {
       path: filePath,
+      full: true,
     }) as { content: string };
 
     const config = getConfig(filePath, framework);

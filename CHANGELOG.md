@@ -8,6 +8,21 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.16.0] — 2026-12-16
+
+### Added
+- **Lectura progresiva de código (optimización de tokens).** Nuevas tools MCP `read_outline`, `read_symbol` y `read_range` en `FilesystemMCP`: `read_outline` devuelve metadatos del archivo, imports y declaraciones estructurales (clases, interfaces, tipos, funciones, métodos) con rangos exactos `[startLine-endLine]` 1-indexed sin cuerpos; `read_symbol`/`read_range` leen solo el símbolo o rango objetivo con sus JSDoc/anotaciones. Parser estructural determinista para TS/JS, Java/Kotlin/Scala, Python y Go — cero dependencias nativas.
+- **Guardrail de exploración.** `read_file` sobre archivos de código >250 líneas devuelve el outline estructural + instrucciones de uso salvo `full: true`. La whitelist solo cubre extensiones de código fuente: `spec.md`, JSON/YAML/TOML, lockfiles y `.alpaquitay/` nunca se ven afectados, y las lecturas programáticas internas pasan `full: true`.
+- **Sincronización con memoria.** Los outlines extraídos se registran en `HierarchicalMemory` (`.alpaquitay/memory.json`) con upsert idempotente por archivo (`parentKey`), permitiendo resolución de símbolos entre archivos sin reabrirlos.
+- **Revisión holística de PR (`verifyPullRequest` / `verificar PR`).** Antes de inspeccionar el diff, el harness ensambla contexto determinista de negocio y arquitectura: enlace de trazabilidad `#SPEC-XXX` / `[SPEC: XXX]` desde rama, commits y cuerpo del PR hacia `spec.md` (tarea, épica, DoD y contexto), escaneo de ADRs (`ADR-*.md`, `docs/adr/**`), clasificación de capas Clean Architecture y gate de dirección de dependencias (`domain` no puede importar `application`/`infrastructure`/`presentation` ni runtimes de I/O; `application` debe pasar por `ports`), radio de impacto a nivel de símbolo y briefing ejecutivo antepuesto al reporte.
+- **Deep review IA acotado.** Nuevo use case `review-pull-request` en `SoftwareArchitectShell` que recibe el contexto holístico + símbolos circundantes (nunca archivos completos) para la revisión arquitectónica.
+- **Flag de PR huérfano.** PRs sin trazabilidad a `spec.md` se marcan como *Orphan PR* (aviso, no bloqueo).
+
+### Fixed
+- `ValidateAgainstSpecSkill` llamaba a `list_directory` (tool inexistente); ahora usa `list_files` y `read_outline` sobre archivos fuente.
+
+---
+
 ## [3.15.1] — 2026-12-12
 
 ### Fixed (usuarios con API key propia: Claude, OpenAI, Gemini y compatibles)

@@ -2,6 +2,7 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import { guardWrite } from './PolicyGuard';
 import { reviewDiff } from './AgentReview';
+import { HolisticPrContext, HolisticPrContextAssembler, holisticBriefingMarkdown } from './HolisticPrContext';
 
 const execAsync = promisify(exec);
 
@@ -20,6 +21,19 @@ export interface PullRequestVerification {
   blockers: string[];
   warnings: string[];
   patchPreview: string;
+  /** Deterministic Business + Architecture context (spec links, ADRs, layers, blast radius). */
+  holistic?: HolisticPrContext;
+  /** Optional deep AI review rendered by the caller (SoftwareArchitectShell etc.). */
+  aiReview?: string;
+}
+
+export interface VerifyPullRequestOptions {
+  /** When provided, assembles the holistic Business+Architecture context. */
+  assembler?: HolisticPrContextAssembler;
+  /** Head ref name for spec-link extraction (e.g. 'feature/xyz-SPEC-007'). */
+  branchName?: string;
+  /** PR description body, if available. */
+  prBody?: string;
 }
 
 const SAFE_REF = /^[A-Za-z0-9._/-]+$/;
@@ -109,7 +123,8 @@ export async function verifyPullRequestDiff(
   execImpl: (command: string) => Promise<{ stdout: string; stderr: string }> = async command => {
     const { stdout, stderr } = await execAsync(command, { cwd: workspaceRoot, timeout: 30_000, maxBuffer: 4 * 1024 * 1024 });
     return { stdout, stderr };
-  }
+  },
+  options: VerifyPullRequestOptions = {}
 ): Promise<PullRequestVerification> {
   if (!SAFE_REF.test(base) || !SAFE_REF.test(head)) { throw new Error('Ref de PR inválida. Usa solo letras, números, punto, guion, barra o guion bajo.'); }
   const [nameStatus, patch, stat] = await Promise.all([
@@ -117,17 +132,45 @@ export async function verifyPullRequestDiff(
     execImpl(`git diff --unified=80 ${base}...${head} --`),
     execImpl(`git diff --shortstat ${base}...${head} --`),
   ]);
-  return assessPullRequest(base, head, nameStatus.stdout, patch.stdout, stat.stdout);
+  const result = assessPullRequest(base, head, nameStatus.stdout, patch.stdout, stat.stdout);
+  if (options.assembler) {
+    try {
+      result.holistic = await options.assembler.assemble(base, head, result.files, {
+        branchName: options.branchName,
+        prBody: options.prBody,
+      });
+      // Architectural gate: Clean Architecture violations are hard blockers.
+      for (const v of result.holistic.violations) {
+        const detail = `${v.file} [${v.fileLayer}] → ${v.specifier}: ${v.rule}`;
+        if (v.severity === 'block' && !result.blockers.includes(detail)) { result.blockers.push(detail); }
+        else if (v.severity === 'warn' && !result.warnings.includes(detail)) { result.warnings.push(detail); }
+      }
+      if (!result.holistic.specTraceable && !result.warnings.some(w => w.includes('Orphan'))) {
+        result.warnings.push(result.holistic.orphanReason ?? 'Orphan PR: no spec.md traceability.');
+      }
+      result.pass = result.blockers.length === 0;
+    } catch { /* holistic context is best-effort — never block the diff review */ }
+  }
+  return result;
 }
 
 export function pullRequestVerificationMarkdown(result: PullRequestVerification): string {
-  const linesOut = [
+  const linesOut: string[] = [];
+  if (result.holistic) {
+    // Executive briefing first: the "why" (business) + "how it fits" (architecture)
+    // before any diff-level detail — deterministic context, zero LLM cost.
+    linesOut.push(holisticBriefingMarkdown(result.holistic), '');
+  }
+  linesOut.push(
     `> **Verificación de PR: \`${result.base}...${result.head}\`**`,
     `> Resultado: **${result.pass ? 'aprobado para revisión' : 'bloqueado'}** · ${result.files.length} archivo(s) · +${result.additions}/-${result.deletions}`,
-  ];
+  );
   for (const blocker of result.blockers.slice(0, 12)) { linesOut.push(`> - Bloqueo: ${blocker}`); }
   for (const warning of result.warnings.slice(0, 12)) { linesOut.push(`> - Aviso: ${warning}`); }
   if (result.pass) { linesOut.push('> - Comparación local completada; no se aplicó ningún cambio ni se ejecutaron builds/tests sobre el PR.'); }
+  if (result.aiReview) {
+    linesOut.push('', '## Revisión IA (contexto holístico)', '', result.aiReview);
+  }
   linesOut.push('', '```diff', result.patchPreview || '(sin cambios)', '```');
   return linesOut.join('\n');
 }

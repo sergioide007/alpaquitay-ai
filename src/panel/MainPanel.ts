@@ -40,6 +40,8 @@ import { emptyEcon, recordLlm, recordLocal, econChip, ECON_FILE, EconState } fro
 import { isUsableRoot, friendlyFsError, workspaceRootHelp, assertWritableRoot } from '../core/WorkspaceRoot';
 import { resolveSourceDirPlaceholder, toWorkspaceRelative } from '../core/WorkspacePath';
 import { verifyPullRequestDiff, pullRequestVerificationMarkdown } from '../core/harness/PrVerification';
+import { HolisticPrContextAssembler, createHolisticPrDeps, holisticBriefingMarkdown } from '../core/harness/HolisticPrContext';
+import { FilesystemMCP } from '../mcp/FilesystemMCP';
 import { specPathHints, sourceRule } from '../core/context/PathHints';
 import {
   workspaceKind, sanitizeSpec, validateSpec, buildFallbackSpec, carryOverProgress, stampSpec, specVersionOf,
@@ -128,6 +130,7 @@ export class MainPanel {
   private _specialists!: SpecialistRouter;
   private _memory!: HierarchicalMemory;
   private _memoryReady: Promise<void> = Promise.resolve();
+  private _outlineSaveTimer: ReturnType<typeof setTimeout> | undefined;
   private _docs!: DocsController;
   private _econ: EconState = emptyEcon(`s-${Date.now().toString(36)}`);
   private readonly config = new AlpaquitayConfig();
@@ -151,6 +154,19 @@ export class MainPanel {
     this._specialists = new SpecialistRouter(mcpManager, workspaceRoot);
     this._memory = new HierarchicalMemory(mcpManager);
     this._memoryReady = this._memory.load().catch(() => {/* non-fatal */ });
+    // Smart code reading: every parsed outline feeds HierarchicalMemory so
+    // cross-file symbol resolution works without reopening files. Saves are
+    // debounced — outlines can arrive in bursts during exploration.
+    const fsServer = mcpManager.getServer('filesystem');
+    if (fsServer instanceof FilesystemMCP) {
+      fsServer.setOutlineIndex({
+        recordFileOutline: (rel, outline) => {
+          this._memory.recordFileOutline(rel, outline);
+          if (this._outlineSaveTimer) { clearTimeout(this._outlineSaveTimer); }
+          this._outlineSaveTimer = setTimeout(() => { void this._memory.save(); }, 2000);
+        }
+      });
+    }
     this._docs = new DocsController({
       post: m => this._post(m),
       getProvider: () => this.aiManager.getActive(),
@@ -617,7 +633,26 @@ export class MainPanel {
       const base = prMatch[2]?.replace(/[`'"]/g, '') || 'origin/main';
       this._post({ type: 'chat-chunk', content: `_Comparando \`${base}...${head}\` y revisando el diff…_` });
       try {
-        const result = await verifyPullRequestDiff(this.workspaceRoot, base, head);
+        // Holistic review: deterministic Business+Architecture context first
+        // (spec links, ADRs, Clean Architecture gate, blast radius), then the
+        // deep AI review on top of that bounded context — never raw files.
+        const assembler = new HolisticPrContextAssembler(
+          createHolisticPrDeps(this.workspaceRoot, this.specManager)
+        );
+        const result = await verifyPullRequestDiff(this.workspaceRoot, base, head, undefined, {
+          assembler,
+          branchName: head,
+        });
+        if (result.holistic) {
+          // Persist the briefing so CentralBrain/RAG sessions inherit the
+          // business+architecture rationale of this PR.
+          this._memory.set('project', 'pr-briefing', holisticBriefingMarkdown(result.holistic), { tags: ['pr', 'briefing'] });
+          void this._memory.save();
+          if (provider) {
+            const { reviewPullRequestWithArchitect } = await import('../domains/software-architect/PrArchitectReview');
+            result.aiReview = (await reviewPullRequestWithArchitect(provider, this.workspaceRoot, result.holistic)) ?? undefined;
+          }
+        }
         this._post({ type: 'chat-chunk', content: pullRequestVerificationMarkdown(result) });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
@@ -764,7 +799,7 @@ export class MainPanel {
           if (resolvedPath !== storedRel) {
             const exists = await this.mcpManager.executeTool('filesystem', 'file_exists', { path: rel }) as { exists: boolean };
             const current = exists.exists
-              ? (await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string }).content
+              ? (await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel, full: true }) as { content: string }).content
               : '';
             const rebasedReview = reviewDiff(rel, current, after, fpSources, { allowRewrite: allowsRewrite(pending.taskTitle), nodeEsm, strict: this._strictReview() });
             this._post({ type: 'chat-chunk', content: reviewMarkdown(rel, rebasedReview) });
@@ -798,7 +833,7 @@ export class MainPanel {
           }
           const exists = await this.mcpManager.executeTool('filesystem', 'file_exists', { path: rel }) as { exists: boolean };
           if (exists.exists) {
-            const current = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string };
+            const current = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel, full: true }) as { content: string };
             if (current.content !== before) {
               this._post({ type: 'chat-chunk', content: `Diff obsoleto en \`${rel}\`: el archivo cambio desde que se genero la vista previa. No lo sobrescribi; vuelve a ejecutar Build para revisar el contenido actual.` });
               blocked++;
@@ -1318,11 +1353,14 @@ export class MainPanel {
       for (const u of uris.slice(0, 6)) {
         const rel = nodePath.relative(this.workspaceRoot, u.fsPath).replace(/\\/g, '/');
         try {
-          const res = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content?: string };
-          const content = (res?.content ?? '').slice(0, 2500);
-          const names = [...content.matchAll(
-            /(?:export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z_$][\w$]*)|module\.exports\.\s*([A-Za-z_$][\w$]*)|exports\.([A-Za-z_$][\w$]*)|^\s*def\s+([A-Za-z_]\w*)|^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)|(?:public|internal|private|protected)\s+(?:static\s+|async\s+|override\s+|virtual\s+)*[\w<>[\],.?]+\s+([A-Za-z_]\w*)\s*\()/gm
-          )].map(m => m.slice(1).find(Boolean)).filter((x): x is string => !!x);
+          // Smart reading: the outline already knows every exported/top-level
+          // symbol — no need to regex the file body (and no 250-line guardrail hit).
+          const res = await this.mcpManager.executeTool('filesystem', 'read_outline', { path: rel }) as {
+            symbols?: Array<{ name: string; exported?: boolean; parent?: string; kind: string }>;
+          };
+          const names = (res?.symbols ?? [])
+            .filter(s => !s.parent && (s.exported || ['function', 'class', 'method', 'struct', 'interface', 'type', 'enum'].includes(s.kind)))
+            .map(s => s.name);
           const uniq = [...new Set(names)].slice(0, 8);
           if (uniq.length) { lines.push(`- ${rel}: ${uniq.join(', ')}`); }
         } catch { /* unreadable file — skip */ }
@@ -2182,7 +2220,7 @@ export class MainPanel {
         const rel = nodePath.isAbsolute(filePath) ? nodePath.relative(this.workspaceRoot, filePath) : filePath;
         let before = '';
         try {
-          const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel }) as { content: string };
+          const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: rel, full: true }) as { content: string };
           before = cur.content;
         } catch { before = ''; }
 
@@ -2200,7 +2238,7 @@ export class MainPanel {
               : `tests/${nodePath.basename(m[1])}.test.${m[2]}`;
             before = '';
             try {
-              const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: targetRel }) as { content: string };
+              const cur = await this.mcpManager.executeTool('filesystem', 'read_file', { path: targetRel, full: true }) as { content: string };
               before = cur.content;
             } catch { before = ''; }
           }

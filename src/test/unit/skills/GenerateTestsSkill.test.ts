@@ -39,7 +39,7 @@ describe('GenerateTestsSkill', () => {
     it('When executed, Then reads the source file via MCP filesystem', async () => {
       const ctx = makeContext({ path: 'src/Foo.ts' });
       await skill.execute(ctx);
-      expect(ctx.mcp.executeTool).toHaveBeenCalledWith('filesystem', 'read_file', { path: 'src/Foo.ts' });
+      expect(ctx.mcp.executeTool).toHaveBeenCalledWith('filesystem', 'read_file', { path: 'src/Foo.ts', full: true });
     });
 
     it('When executed without framework param, Then prompt mentions Jest for TS files', async () => {
