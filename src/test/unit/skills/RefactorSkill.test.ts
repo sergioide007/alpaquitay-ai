@@ -39,7 +39,7 @@ describe('RefactorSkill', () => {
     it('When executed, Then reads the file via MCP filesystem', async () => {
       const ctx = makeContext({ path: 'src/Foo.ts' });
       await skill.execute(ctx);
-      expect(ctx.mcp.executeTool).toHaveBeenCalledWith('filesystem', 'read_file', { path: 'src/Foo.ts' });
+      expect(ctx.mcp.executeTool).toHaveBeenCalledWith('filesystem', 'read_file', { path: 'src/Foo.ts', full: true });
     });
 
     it('When executed, Then calls ai.complete with original code in prompt', async () => {

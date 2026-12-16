@@ -251,7 +251,7 @@ export class ProjectContextBuilder {
     const candidates = ['.eslintrc.js', '.eslintrc.json', '.eslintrc.yml', 'eslint.config.js', 'eslint.config.mjs'];
     for (const f of candidates) {
       try {
-        const file = await this.mcp.executeTool('filesystem', 'read_file', { path: f }) as { content: string };
+        const file = await this.mcp.executeTool('filesystem', 'read_file', { path: f, full: true }) as { content: string };
         return detectStyleFromEslint(file.content);
       } catch { /* try next */ }
     }

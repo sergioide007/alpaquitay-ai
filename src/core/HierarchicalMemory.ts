@@ -1,4 +1,5 @@
 import { MCPExecutor } from './interfaces';
+import type { FileOutline, SymbolKind } from './code/CodeOutline';
 
 // ── Memory level types ────────────────────────────────────────────────────────
 
@@ -40,6 +41,15 @@ const LEVEL_ORDER: MemoryLevel[] = [
   'project', 'component', 'module', 'section', 'feature',
   'package', 'class', 'method', 'instruction', 'annotation', 'keyvalue', 'config'
 ];
+
+function symbolMemoryLevel(kind: SymbolKind): MemoryLevel {
+  switch (kind) {
+    case 'class': case 'struct': return 'class';
+    case 'function': case 'method': return 'method';
+    case 'interface': case 'type': case 'enum': return 'annotation';
+    default: return 'keyvalue';
+  }
+}
 
 export class HierarchicalMemory {
   private store: MemoryStore = { version: 1, entries: [] };
@@ -194,6 +204,31 @@ export class HierarchicalMemory {
     }
     for (const m of code.matchAll(/^\s+(?:public|private|protected)\s+(?:static\s+)?(?:\w+\s+)+(\w+)\s*\(/gm)) {
       this.set('method', m[1], filePath, { tags: ['auto'] });
+    }
+  }
+
+  /**
+   * Record a file's structural outline as symbol entries so cross-file symbol
+   * resolution works without reopening files. Idempotent: existing auto-symbol
+   * entries for the same file are replaced, never duplicated, so repeated
+   * read_outline/read_symbol calls stay cheap. Entries use the existing
+   * class/method/annotation/keyvalue levels — MemoryStore version is unchanged
+   * and older memory.json files remain fully compatible.
+   */
+  recordFileOutline(filePath: string, outline: FileOutline): void {
+    const isAutoSymbol = (e: MemoryEntry) =>
+      e.parentKey === filePath && !!e.tags?.includes('symbol') && !!e.tags?.includes('auto');
+    const before = this.store.entries.length;
+    this.store.entries = this.store.entries.filter(e => !isAutoSymbol(e));
+    if (this.store.entries.length !== before) { this.dirty = true; }
+
+    for (const s of outline.symbols) {
+      const key = `${s.kind}:${s.parent ? `${s.parent}.` : ''}${s.name}`;
+      const value = `${s.signature} [L${s.startLine}-${s.endLine}]`;
+      this.set(symbolMemoryLevel(s.kind), key, value.slice(0, 300), {
+        parentKey: filePath,
+        tags: ['symbol', 'auto', s.kind, outline.language],
+      });
     }
   }
 

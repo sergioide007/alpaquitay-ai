@@ -1,15 +1,48 @@
 import { AgentStep, SkillContext } from '../../core/interfaces';
 import { DeepAgentSkill } from '../DeepAgentSkill';
 
+const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|java|kt|py|go|rs|cs|cpp|c|h|php|rb|swift)$/i;
+const MAX_OUTLINES = 10;
+
 async function listSourceFiles(ctx: SkillContext): Promise<string> {
   const candidates = ['src', 'lib', 'app', '.'];
+  const codeFiles: string[] = [];
   for (const dir of candidates) {
     try {
-      const files = await ctx.mcp.executeTool('filesystem', 'list_directory', { path: dir }) as string[];
-      if (files.length > 0) { return `Directory "${dir}":\n${files.join('\n')}`; }
+      const entries = await ctx.mcp.executeTool('filesystem', 'list_files', { path: dir }) as Array<{ name: string; isDirectory: boolean }>;
+      const files = (entries ?? []).map(e => e.name);
+      if (files.length === 0) { continue; }
+      // One level of recursion into source dirs so nested packages are seen.
+      const subdirs = (entries ?? []).filter(e => e.isDirectory && !/^(node_modules|\.git|dist|build|out|coverage|__pycache__|\.next|target|vendor)$/i.test(e.name));
+      for (const sub of subdirs.slice(0, 12)) {
+        try {
+          const subEntries = await ctx.mcp.executeTool('filesystem', 'list_files', { path: `${dir}/${sub.name}` }) as Array<{ name: string; isDirectory: boolean }>;
+          for (const e of subEntries ?? []) {
+            if (!e.isDirectory && CODE_EXT.test(e.name)) { codeFiles.push(`${dir}/${sub.name}/${e.name}`); }
+          }
+        } catch { /* skip */ }
+      }
+      for (const name of files) {
+        if (CODE_EXT.test(name)) { codeFiles.push(`${dir}/${name}`); }
+      }
+      if (codeFiles.length > 0) { break; }
     } catch { /* try next */ }
   }
-  return 'No source directory found.';
+  if (!codeFiles.length) { return 'No source files found.'; }
+
+  // Smart reading: structural outlines give the validator the full symbol map
+  // of the implementation without dumping every file body into the prompt.
+  const sections: string[] = [`Source files (${codeFiles.length}):`, ...codeFiles.slice(0, MAX_OUTLINES * 3).map(f => `- ${f}`)];
+  for (const file of codeFiles.slice(0, MAX_OUTLINES)) {
+    try {
+      const res = await ctx.mcp.executeTool('filesystem', 'read_outline', { path: file }) as { outline?: string };
+      if (res?.outline) { sections.push(`\n### ${file}\n${res.outline}`); }
+    } catch { /* outline unavailable — file name alone still listed above */ }
+  }
+  if (codeFiles.length > MAX_OUTLINES) {
+    sections.push(`\n… ${codeFiles.length - MAX_OUTLINES} more files not outlined (use read_outline per file if needed).`);
+  }
+  return sections.join('\n');
 }
 
 const steps: AgentStep[] = [
