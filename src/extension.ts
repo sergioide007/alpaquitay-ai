@@ -26,6 +26,7 @@ import { LocalEngineHost } from './local/LocalEngineHost';
 import { registerLocalEngineCommands, GENERATE_SPEC_LOCAL } from './local/GenerateSpecLocal';
 import { pickWorkspaceRoot, workspaceRootHelp, isUsableRoot, friendlyFsError } from './core/WorkspaceRoot';
 import { verifyPullRequestDiff, pullRequestVerificationMarkdown } from './core/harness/PrVerification';
+import { HolisticPrContextAssembler, createHolisticPrDeps } from './core/harness/HolisticPrContext';
 
 let mcpManager: MCPManager;
 
@@ -194,7 +195,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         { location: vscode.ProgressLocation.Notification, title: 'Alpaquitay AI: Verificando PR…', cancellable: false },
         async () => {
           try {
-            const result = await verifyPullRequestDiff(workspaceRoot, base.trim(), head.trim());
+            const assembler = new HolisticPrContextAssembler(
+              createHolisticPrDeps(workspaceRoot, specManager)
+            );
+            const result = await verifyPullRequestDiff(workspaceRoot, base.trim(), head.trim(), undefined, {
+              assembler,
+              branchName: head.trim(),
+            });
+            if (result.holistic) {
+              const provider = aiManager.getActive();
+              if (provider) {
+                const { reviewPullRequestWithArchitect } = await import('./domains/software-architect/PrArchitectReview');
+                result.aiReview = (await reviewPullRequestWithArchitect(provider, workspaceRoot, result.holistic)) ?? undefined;
+              }
+            }
             const report = pullRequestVerificationMarkdown(result);
             if (!pullRequestOutput) {
               pullRequestOutput = vscode.window.createOutputChannel('Alpaquitay PR Review');

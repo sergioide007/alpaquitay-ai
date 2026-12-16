@@ -18,6 +18,7 @@ export class SoftwareArchitectShell extends BaseDomainShell {
       'build-tech-radar':            this.buildTechRadar.bind(this),
       'evaluate-quality-attributes': this.evaluateQualityAttributes.bind(this),
       'interactive-diagram':         this.generateInteractiveDiagram.bind(this),
+      'review-pull-request':         this.reviewPullRequest.bind(this),
     };
   }
 
@@ -67,6 +68,29 @@ Categories: languages, frameworks, platforms, tools, techniques.`);
     const requirements = String(params.requirements ?? '');
     const raw = await this.ask(`Evaluate quality attributes (ISO/IEC 25010) for: "${requirements}".
 Return JSON: {attributes:[{name,currentScore,targetScore,tactics[],tradeoffs[]}], conflictingAttributes[], prioritizationRationale}.`);
+    return { success: true, data: this.parseJSON(raw, {}) };
+  }
+
+  /**
+   * Deep AI review of a pull request. `params.context` must be the bounded
+   * holistic briefing produced by HolisticPrContextAssembler (business why +
+   * ADRs + layer/boundary check + blast radius) — never raw file dumps.
+   */
+  private async reviewPullRequest(params: Record<string, unknown>): ReturnType<UseCaseHandler> {
+    const context = String(params.context ?? '').slice(0, 12000);
+    const raw = await this.ask(`You are a principal software architect reviewing a pull request (ISO/IEC 42010, TOGAF, Clean Architecture).
+
+${context}
+
+Assess this PR holistically. Return JSON:
+{
+  "verdict": "approve" | "approve-with-comments" | "request-changes" | "block",
+  "businessAlignment": "how the change serves the spec/epic it claims (or why it is untraceable)",
+  "architecturalFit": "how well it respects the detected layers and prior ADRs",
+  "boundaryRisks": [{"risk": "...", "severity": "high|medium|low", "recommendation": "..."}],
+  "blastRadiusAssessment": "impact on downstream dependents found in the briefing",
+  "recommendations": ["concrete actions, max 6"]
+}`, 2048);
     return { success: true, data: this.parseJSON(raw, {}) };
   }
 

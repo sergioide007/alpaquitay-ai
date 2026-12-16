@@ -40,6 +40,7 @@ import { emptyEcon, recordLlm, recordLocal, econChip, ECON_FILE, EconState } fro
 import { isUsableRoot, friendlyFsError, workspaceRootHelp, assertWritableRoot } from '../core/WorkspaceRoot';
 import { resolveSourceDirPlaceholder, toWorkspaceRelative } from '../core/WorkspacePath';
 import { verifyPullRequestDiff, pullRequestVerificationMarkdown } from '../core/harness/PrVerification';
+import { HolisticPrContextAssembler, createHolisticPrDeps, holisticBriefingMarkdown } from '../core/harness/HolisticPrContext';
 import { FilesystemMCP } from '../mcp/FilesystemMCP';
 import { specPathHints, sourceRule } from '../core/context/PathHints';
 import {
@@ -632,7 +633,26 @@ export class MainPanel {
       const base = prMatch[2]?.replace(/[`'"]/g, '') || 'origin/main';
       this._post({ type: 'chat-chunk', content: `_Comparando \`${base}...${head}\` y revisando el diff…_` });
       try {
-        const result = await verifyPullRequestDiff(this.workspaceRoot, base, head);
+        // Holistic review: deterministic Business+Architecture context first
+        // (spec links, ADRs, Clean Architecture gate, blast radius), then the
+        // deep AI review on top of that bounded context — never raw files.
+        const assembler = new HolisticPrContextAssembler(
+          createHolisticPrDeps(this.workspaceRoot, this.specManager)
+        );
+        const result = await verifyPullRequestDiff(this.workspaceRoot, base, head, undefined, {
+          assembler,
+          branchName: head,
+        });
+        if (result.holistic) {
+          // Persist the briefing so CentralBrain/RAG sessions inherit the
+          // business+architecture rationale of this PR.
+          this._memory.set('project', 'pr-briefing', holisticBriefingMarkdown(result.holistic), { tags: ['pr', 'briefing'] });
+          void this._memory.save();
+          if (provider) {
+            const { reviewPullRequestWithArchitect } = await import('../domains/software-architect/PrArchitectReview');
+            result.aiReview = (await reviewPullRequestWithArchitect(provider, this.workspaceRoot, result.holistic)) ?? undefined;
+          }
+        }
         this._post({ type: 'chat-chunk', content: pullRequestVerificationMarkdown(result) });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
