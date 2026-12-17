@@ -653,16 +653,18 @@ export function createHolisticPrDeps(
     });
     return { stdout, stderr };
   });
+  // PR paths are relative to the repository root, which may sit above the open folder.
+  let top: Promise<string> | undefined;
+  const repoRoot = () => top ??= execGit(['rev-parse', '--show-toplevel'])
+    .then(r => r.stdout.trim() || workspaceRoot).catch(() => workspaceRoot);
   return {
     workspaceRoot,
     execGit,
-    readWorkspaceFile: async rel => fs.promises.readFile(path.join(workspaceRoot, rel), 'utf-8'),
-    listWorkspaceFiles: async () => {
-      const root = workspaceRoot;
-      if (!isUsableRoot(root)) { return []; }
-      const out = await walkFiles(root, rel => isCodePath(rel) || /\.md$/i.test(rel), 4000);
-      return out;
-    },
+    readWorkspaceFile: async rel => fs.promises.readFile(path.join(await repoRoot(), rel), 'utf-8')
+      .catch(() => fs.promises.readFile(path.join(workspaceRoot, rel), 'utf-8')),
+    listWorkspaceFiles: async () => isUsableRoot(workspaceRoot)
+      ? walkFiles(await repoRoot(), rel => isCodePath(rel) || /\.md$/i.test(rel), 4000)
+      : [],
     ...(specManager ? { spec: specManager } : {}),
   };
 }

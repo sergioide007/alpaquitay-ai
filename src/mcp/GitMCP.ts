@@ -1,9 +1,9 @@
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { MCPServer, MCPTool } from '../core/interfaces';
 import { assertWritableRoot, isUsableRoot, noRootMessage } from '../core/WorkspaceRoot';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 const SAFE_GIT_COMMANDS = new Set(['status', 'log', 'diff', 'branch', 'show']);
 
@@ -20,7 +20,7 @@ export class GitMCP implements MCPServer {
         description: 'Get current git status',
         parameters: {},
         execute: async () => {
-          const { stdout } = await this.runSafeGit('status --porcelain');
+          const { stdout } = await this.runSafeGit(['status', '--porcelain']);
           return { status: stdout.trim() || 'clean', raw: stdout };
         }
       },
@@ -30,7 +30,7 @@ export class GitMCP implements MCPServer {
         parameters: { staged: 'boolean?' },
         execute: async (params) => {
           const flag = params.staged ? '--staged' : '';
-          const { stdout } = await this.runSafeGit(`diff ${flag}`);
+          const { stdout } = await this.runSafeGit(flag ? ['diff', flag] : ['diff']);
           return { diff: stdout };
         }
       },
@@ -41,7 +41,7 @@ export class GitMCP implements MCPServer {
         execute: async (params) => {
           const n = (params.limit as number) ?? 10;
           const { stdout } = await this.runSafeGit(
-            `log --oneline -${n}`
+            ['log', '--oneline', `-${n}`]
           );
           return { commits: stdout.trim().split('\n').filter(Boolean) };
         }
@@ -54,9 +54,9 @@ export class GitMCP implements MCPServer {
           // Fix EROFS: `git add -A` es una mutacion — exige carpeta de trabajo real.
           // Antes, con raiz vacia ejecutaba en el cwd del extension host.
           assertWritableRoot(this.workspaceRoot);
-          const message = (params.message as string).replace(/"/g, '\\"');
-          await execAsync('git add -A', { cwd: this.workspaceRoot });
-          const { stdout } = await execAsync(`git commit -m "${message}"`, {
+          // argv, no shell: the message may be written by a model.
+          await execFileAsync('git', ['add', '-A'], { cwd: this.workspaceRoot });
+          const { stdout } = await execFileAsync('git', ['commit', '-m', String(params.message ?? '')], {
             cwd: this.workspaceRoot
           });
           return { success: true, output: stdout };
@@ -65,15 +65,15 @@ export class GitMCP implements MCPServer {
     ];
   }
 
-  private async runSafeGit(subcommand: string): Promise<{ stdout: string }> {
-    const verb = subcommand.split(' ')[0];
+  private async runSafeGit(args: string[]): Promise<{ stdout: string }> {
+    const verb = args[0];
     if (!SAFE_GIT_COMMANDS.has(verb)) {
       throw new Error(`Git subcommand '${verb}' is not in the allowlist.`);
     }
     // Fix EROFS: sin carpeta real, `cwd: ''` resolvia al cwd del extension host y
     // `git log`/`git status` devolvian datos de un repo ajeno (o fallaban con EROFS).
     if (!isUsableRoot(this.workspaceRoot)) { throw new Error(noRootMessage('git ' + verb)); }
-    return execAsync(`git ${subcommand}`, { cwd: this.workspaceRoot });
+    return execFileAsync('git', args, { cwd: this.workspaceRoot });
   }
 
   async connect(): Promise<void> {}
