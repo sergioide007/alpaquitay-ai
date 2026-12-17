@@ -223,7 +223,9 @@ export class HierarchicalMemory {
     if (this.store.entries.length !== before) { this.dirty = true; }
 
     for (const s of outline.symbols) {
-      const key = `${s.kind}:${s.parent ? `${s.parent}.` : ''}${s.name}`;
+      // The path is part of the key: `set` upserts by level+key, so two files with
+      // an `activate` function would otherwise overwrite each other.
+      const key = `${filePath}#${s.kind}:${s.parent ? `${s.parent}.` : ''}${s.name}`;
       const value = `${s.signature} [L${s.startLine}-${s.endLine}]`;
       this.set(symbolMemoryLevel(s.kind), key, value.slice(0, 300), {
         parentKey: filePath,

@@ -29,6 +29,8 @@ export interface NamedImport {
   specifier: string;
   /** Named bindings imported from the specifier ({ A, B as C }). */
   names: string[];
+  /** Local alias of a namespace import (`* as x`). */
+  alias?: string;
   isDefault: boolean;
   isNamespace: boolean;
   line: number;
@@ -46,23 +48,43 @@ export interface DependencyViolation {
 
 // ── Layer classification ──────────────────────────────────────────────────────
 
-const LAYER_PATTERNS: Array<{ layer: ArchLayer; re: RegExp; tag: string }> = [
-  { layer: 'tests',          re: /(^|\/)(tests?|__tests__|spec|e2e|testing)(\/|$)|\.(test|spec|e2e)\.[a-z]+$/i, tag: 'test-path' },
-  { layer: 'domain',         re: /(^|\/)domains?\//i, tag: 'domain-dir' },
-  { layer: 'application',    re: /(^|\/)(application|app|use-?cases?|services?|application-?services?|handlers?|interactors?)(\/|$)/i, tag: 'application-dir' },
-  { layer: 'infrastructure', re: /(^|\/)(infrastructure|infra|adapters?|repositories|persistence|database|db|external|clients?|drivers?|migrations?)(\/|$)/i, tag: 'infrastructure-dir' },
-  { layer: 'presentation',   re: /(^|\/)(presentation|ui|views?|components?|pages?|panels?|web|frontend|controllers?|routes?|templates?|layouts?)(\/|$)/i, tag: 'presentation-dir' },
+const TEST_RE = /(^|\/)(tests?|__tests__|spec|e2e|testing)(\/|$)|\.(test|spec|e2e)\.[a-z]+$/i;
+
+type Layered = Exclude<ArchLayer, 'tests' | 'other'>;
+
+/** Unambiguous layer folder names: violations here are hard blockers. */
+const EXPLICIT_LAYERS: Array<[Layered, RegExp]> = [
+  ['domain', /^domain$/i],
+  ['application', /^(application|use-?cases?)$/i],
+  ['infrastructure', /^(infrastructure|infra)$/i],
+  ['presentation', /^presentation$/i],
 ];
 
 /**
- * Classify a workspace-relative path into an architectural layer.
- * Convention-based and deterministic — the same rules apply to every file,
- * so results are reproducible in CI and in tests.
+ * Common but ambiguous folder names: they only warn. `app/` (Next.js, Angular,
+ * Rails) and `domains/` (feature modules) deliberately mean nothing.
+ */
+const CONVENTION_LAYERS: Array<[Layered, RegExp]> = [
+  ['application', /^(services?|application-?services?|handlers?|interactors?)$/i],
+  ['infrastructure', /^(adapters?|repositories|persistence|database|db|external|clients?|drivers?|migrations?)$/i],
+  ['presentation', /^(ui|views?|components?|pages?|panels?|web|frontend|controllers?|routes?|templates?|layouts?)$/i],
+];
+
+/**
+ * Classify a workspace-relative path into an architectural layer. The deepest
+ * folder wins, and explicit names win over conventions. Deterministic.
  */
 export function classifyLayer(path: string): LayerClassification {
   const norm = path.replace(/\\/g, '/');
-  for (const { layer, re, tag } of LAYER_PATTERNS) {
-    if (re.test(norm)) { return { path: norm, layer, matchedOn: tag }; }
+  if (TEST_RE.test(norm)) { return { path: norm, layer: 'tests', matchedOn: 'test-path' }; }
+  const segments = norm.split('/');
+  // Drop the file name; an extension-less last segment may be an index folder.
+  if (/\.[a-z0-9]+$/i.test(segments[segments.length - 1] ?? '')) { segments.pop(); }
+  for (const [table, suffix] of [[EXPLICIT_LAYERS, 'dir'], [CONVENTION_LAYERS, 'convention']] as const) {
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const hit = table.find(([, re]) => re.test(segments[i]));
+      if (hit) { return { path: norm, layer: hit[0], matchedOn: `${hit[0]}-${suffix}` }; }
+    }
   }
   return { path: norm, layer: 'other', matchedOn: 'no-convention-match' };
 }
@@ -80,9 +102,8 @@ const IMPORT_RES = [
   /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/,
   // Java: import x.Y;  /  import static x.Y;
   /^\s*import\s+(?:static\s+)?([\w.]+)\s*;/,
-  // Go: import "x" / import name "x" / lines inside import ( ... )
+  // Go: import "x" / import name "x" (import blocks are tracked separately)
   /^\s*import\s+(?:[\w.]+\s+)?"([^"]+)"/,
-  /^\s*(?:[\w.]+\s+)?"([^"]+)"/,
   // Python: import x / from x import y
   /^\s*import\s+([\w.,\s]+)/,
   /^\s*from\s+([\w.]+)\s+import\b/,
@@ -96,11 +117,9 @@ const IMPORT_RES = [
 export function parseNamedImports(content: string): NamedImport[] {
   const out: NamedImport[] = [];
   const seen = new Set<string>();
-  const lines = content.split('\n');
   let inGoImportBlock = false;
 
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
+  for (const { text: raw, line } of logicalLines(content)) {
     const t = raw.trim();
     if (!t || t.startsWith('//') || t.startsWith('#') || t.startsWith('*')) { continue; }
 
@@ -109,7 +128,7 @@ export function parseNamedImports(content: string): NamedImport[] {
     if (inGoImportBlock) {
       if (t.startsWith(')')) { inGoImportBlock = false; continue; }
       const gm = t.match(/^\s*(?:[\w.]+\s+)?"([^"]+)"/);
-      if (gm) { push(gm[1], extractNames(raw), i + 1); }
+      if (gm) { push(gm[1], raw, line); }
       continue;
     }
 
@@ -117,23 +136,45 @@ export function parseNamedImports(content: string): NamedImport[] {
       const m = raw.match(re);
       if (!m) { continue; }
       const specifier = m[1].trim();
-      if (!specifier || seen.has(`${i}:${specifier}`)) { break; }
-      seen.add(`${i}:${specifier}`);
-      push(specifier, extractNames(raw), i + 1);
+      if (!specifier || seen.has(`${line}:${specifier}`)) { break; }
+      seen.add(`${line}:${specifier}`);
+      push(specifier, raw, line);
       break;
     }
   }
   return out;
 
-  function push(specifier: string, names: string[], line: number): void {
+  function push(specifier: string, text: string, line: number): void {
+    const alias = text.match(/\*\s+as\s+([A-Za-z_$][\w$]*)/)?.[1];
     out.push({
       specifier,
-      names,
-      isDefault: /\bdefault\b/.test(lines[line - 1] ?? ''),
-      isNamespace: /\*\s+as\s+\w+|\*\s*$/.test(lines[line - 1] ?? ''),
+      names: extractNames(text),
+      isDefault: /\bdefault\b/.test(text),
+      isNamespace: !!alias || /\*\s*$/.test(text),
+      ...(alias ? { alias } : {}),
       line,
     });
   }
+}
+
+/** Join `import {\n A,\n B\n} from 'x'` (and Python's parenthesised form) into one line. */
+function logicalLines(content: string): Array<{ text: string; line: number }> {
+  const lines = content.split('\n').map(l => l.replace(/\r$/, ''));
+  const out: Array<{ text: string; line: number }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    const open = lines[i];
+    const closer = /^\s*(import\s+(type\s+)?([\w$]+\s*,\s*)?\{|export\s+(type\s+)?\{)[^}]*$/.test(open) ? '}'
+      : /^\s*from\s+[\w.]+\s+import\s*\([^)]*$/.test(open) ? ')'
+        : null;
+    if (!closer) { out.push({ text: open, line: i + 1 }); continue; }
+    const start = i;
+    let text = open.replace(/(\/\/|#).*$/, '');
+    while (i + 1 < lines.length && !text.includes(closer)) {
+      text += ' ' + lines[++i].replace(/(\/\/|#).*$/, '').trim();
+    }
+    out.push({ text, line: start + 1 });
+  }
+  return out;
 }
 
 /** Named bindings inside `import { A, B as C }` / `from x import A, B`. */
@@ -143,7 +184,7 @@ function extractNames(line: string): string[] {
     return brace[1].split(',')
       .map(s => s.trim())
       .filter(Boolean)
-      .map(s => s.split(/\s+as\s+/i)[0].trim())
+      .map(s => s.replace(/^type\s+/, '').split(/\s+as\s+/i)[0].trim())
       .filter(s => /^[A-Za-z_$][\w$]*$/.test(s));
   }
   const py = line.match(/\bfrom\s+[\w.]+\s+import\s+(.+)$/);
@@ -161,19 +202,19 @@ function extractNames(line: string): string[] {
 const DOMAIN_FORBIDDEN_EXTERNALS: RegExp[] = [
   /^vscode$/,
   /^node:/,
-  /^(fs|path|os|http|https|net|child_process|cluster|worker_threads)$/,
-  /^(express|fastify|koa|hapi|nestjs|@nestjs\/|react|react-dom|vue|angular|svelte|next|nuxt|vite$|webpack$|electron$)/,
-  /^(typeorm|sequelize|prisma|mongoose|knex|objection|drizzle-orm)/,
-  /^(aws-sdk|@aws-sdk\/|@azure\/|@google-cloud\/|firebase)/,
+  /^(fs|path|os|http|https|net|child_process|cluster|worker_threads)(\/.*)?$/,
+  /^(express|fastify|koa|hapi|nestjs|react|react-dom|vue|angular|svelte|next|nuxt|vite|webpack|electron)($|\/)|^@(nestjs|angular)\//,
+  /^(typeorm|sequelize|prisma|mongoose|knex|objection|drizzle-orm)($|\/)|^@prisma\//,
+  /^(aws-sdk$|@aws-sdk\/|@azure\/|@google-cloud\/|firebase($|\/|-))/,
 ];
 
 /** External specifiers application code must not touch directly (belongs to infra). */
 const APPLICATION_FORBIDDEN_EXTERNALS: RegExp[] = [
   /^vscode$/,
   /^node:/,
-  /^(express|fastify|koa|hapi|react|react-dom|vue|angular|svelte|next$|nuxt$)/,
-  /^(typeorm|sequelize|prisma|mongoose|knex|drizzle-orm|ioredis|mongodb|pg$|mysql|sqlite)/,
-  /^(aws-sdk|@aws-sdk\/|@azure\/|@google-cloud\/|firebase|twilio|sendgrid|stripe)/,
+  /^(express|fastify|koa|hapi|react|react-dom|vue|angular|svelte|next|nuxt)($|\/)/,
+  /^(typeorm|sequelize|prisma|mongoose|knex|drizzle-orm|ioredis|mongodb|pg|mysql2?|sqlite3?)($|\/)|^@prisma\//,
+  /^(aws-sdk$|@aws-sdk\/|@azure\/|@google-cloud\/|firebase($|\/|-)|twilio($|\/)|@sendgrid\/|sendgrid$|stripe($|\/))/,
 ];
 
 /** Layers each layer is allowed to depend on (besides itself and 'other'). */
@@ -212,6 +253,19 @@ export function moduleKey(path: string): string {
 }
 
 /**
+ * Workspace path behind a non-relative internal import, or null when external:
+ * TS aliases (`@/…`, `~/…`, `src/…`) and Java/Kotlin/Python/Go packages that
+ * name an explicit layer (`com.acme.infrastructure.Db`).
+ */
+function resolveInternal(importerPath: string, specifier: string): string | null {
+  if (/^([@~]\/|src\/)/.test(specifier)) { return specifier.replace(/^[@~]\//, 'src/'); }
+  const lang = importerPath.match(/\.(java|kt|scala|py|go)$/i)?.[1]?.toLowerCase();
+  if (!lang) { return null; }
+  const segments = specifier.replace(/^\.+/, '').split(lang === 'go' ? '/' : '.');
+  return segments.some(s => EXPLICIT_LAYERS.some(([, re]) => re.test(s))) ? segments.join('/') : null;
+}
+
+/**
  * Check one file's imports against Clean Architecture direction rules.
  * `layerOf` resolves any workspace path to its layer (defaults to classifyLayer).
  */
@@ -224,10 +278,13 @@ export function checkDependencyViolations(
   if (fileLayer === 'tests' || fileLayer === 'other') { return []; }
   const violations: DependencyViolation[] = [];
 
+  const fileIsExplicit = !classifyLayer(filePath).matchedOn.endsWith('-convention');
+
   for (const imp of imports) {
     const spec = imp.specifier;
+    const internal = resolveInternal(filePath, spec);
 
-    if (isExternalSpecifier(spec)) {
+    if (!internal && isExternalSpecifier(spec)) {
       const forbidden = fileLayer === 'domain' ? DOMAIN_FORBIDDEN_EXTERNALS
         : fileLayer === 'application' ? APPLICATION_FORBIDDEN_EXTERNALS
         : null;
@@ -237,24 +294,25 @@ export function checkDependencyViolations(
           fileLayer,
           specifier: spec,
           rule: `${fileLayer} must not import external runtime/IO '${spec}' directly — invert the dependency behind a port`,
-          severity: 'block',
+          severity: fileIsExplicit ? 'block' : 'warn',
         });
       }
       continue;
     }
 
-    const resolved = resolveSpecifier(filePath, spec);
+    const resolved = internal ?? resolveSpecifier(filePath, spec);
     if (!resolved) { continue; }
     const targetLayer = layerOf(resolved);
     if (targetLayer === 'other' || targetLayer === fileLayer) { continue; }
     if (!ALLOWED_LAYER_DEPS[fileLayer].has(targetLayer)) {
+      const explicit = fileIsExplicit && !classifyLayer(resolved).matchedOn.endsWith('-convention');
       violations.push({
         file: filePath,
         fileLayer,
         specifier: spec,
         resolvedLayer: targetLayer,
         rule: `${fileLayer} must not depend on ${targetLayer} ('${spec}') — dependency direction violated`,
-        severity: 'block',
+        severity: explicit ? 'block' : 'warn',
       });
     }
   }

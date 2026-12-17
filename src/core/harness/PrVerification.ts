@@ -9,6 +9,8 @@ const execAsync = promisify(exec);
 export interface PullRequestFile {
   status: string;
   path: string;
+  /** Previous path of a renamed or copied file. */
+  oldPath?: string;
 }
 
 export interface PullRequestVerification {
@@ -36,8 +38,9 @@ export interface VerifyPullRequestOptions {
   prBody?: string;
 }
 
-const SAFE_REF = /^[A-Za-z0-9._/-]+$/;
-const DIFF_PATH = /diff --git a\/(.*?) b\/(.*)$/;
+const SAFE_REF = /^(?!-)[A-Za-z0-9._/-]+$/;
+// git quotes both sides when a name has non-ASCII or special characters.
+const DIFF_PATH = /^diff --git "?a\/(.*?)"? "?b\/(.*?)"?$/;
 
 function lines(output: string): string[] {
   return output.split(/\r?\n/).filter(line => line.length > 0);
@@ -49,7 +52,10 @@ function safeRepositoryPath(path: string): boolean {
 }
 
 function cleanPath(path: string): string {
-  return path.replace(/^"|"$/g, '').replace(/\\(["\\])/g, '$1').replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8)));
+  return path.replace(/^"|"$/g, '')
+    // Non-ASCII names arrive as UTF-8 bytes in octal: decode each run as a whole.
+    .replace(/(?:\\[0-7]{3})+/g, run => Buffer.from(run.match(/[0-7]{3}/g)!.map(o => parseInt(o, 8))).toString('utf-8'))
+    .replace(/\\(["\\])/g, '$1');
 }
 
 export function parsePullRequestPaths(output: string): PullRequestFile[] {
@@ -58,10 +64,12 @@ export function parsePullRequestPaths(output: string): PullRequestFile[] {
   for (const line of lines(output)) {
     const match = line.match(/^(A|M|D|R\d*|C\d*)\t(.+)$/);
     if (!match) { continue; }
-    const path = cleanPath((match[2] ?? '').split('\t')[0] ?? '');
+    const [first = '', second] = (match[2] ?? '').split('\t').map(cleanPath);
+    const path = second ?? first;
+    const oldPath = second !== undefined ? first : undefined;
     if (!path || !safeRepositoryPath(path) || seen.has(path)) { continue; }
     seen.add(path);
-    files.push({ status: match[1] as string, path });
+    files.push({ status: match[1] as string, path, ...(oldPath && safeRepositoryPath(oldPath) ? { oldPath } : {}) });
   }
   return files;
 }
@@ -89,9 +97,12 @@ export function assessPullRequest(base: string, head: string, nameStatus: string
   const warnings: string[] = [];
   if (!files.length) { blockers.push('El diff no contiene archivos comparables.'); }
   for (const file of files) {
-    const guard = guardWrite(file.path);
-    if (guard.verdict === 'deny') { blockers.push(guard.reason); }
-    else if (guard.verdict === 'confirm') { warnings.push(`${file.path}: ${guard.reason}`); }
+    // A rename touches both ends: moving a protected file away counts too.
+    for (const target of [file.path, ...(file.oldPath ? [file.oldPath] : [])]) {
+      const guard = guardWrite(target);
+      if (guard.verdict === 'deny') { blockers.push(guard.reason); }
+      else if (guard.verdict === 'confirm') { warnings.push(`${target}: ${guard.reason}`); }
+    }
   }
   for (const file of parsePullRequestPatch(patch)) {
     const review = reviewDiff(file.path, '', file.content, [], { strict: false });
@@ -149,7 +160,11 @@ export async function verifyPullRequestDiff(
         result.warnings.push(result.holistic.orphanReason ?? 'Orphan PR: no spec.md traceability.');
       }
       result.pass = result.blockers.length === 0;
-    } catch { /* holistic context is best-effort — never block the diff review */ }
+    } catch (error) {
+      // Best-effort, but never silent: the reader must know the gate did not run.
+      const detail = error instanceof Error ? error.message : String(error);
+      result.warnings.unshift(`No se pudo armar el contexto holístico; el gate de arquitectura NO se evaluó (${detail}).`);
+    }
   }
   return result;
 }

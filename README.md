@@ -8,8 +8,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.85.0-blue)](https://github.com/sergioide007/alpaquitay-ai/releases)
-[![Version](https://img.shields.io/badge/version-3.16.0-green)](./CHANGELOG.md)
-[![Tests](https://img.shields.io/badge/tests-1028%20passing-brightgreen)](./package.json)
+[![Version](https://img.shields.io/badge/version-3.16.1-green)](./CHANGELOG.md)
+[![Tests](https://img.shields.io/badge/tests-1048%20passing-brightgreen)](./package.json)
 [![Marketplace](https://img.shields.io/badge/VS%20Marketplace-published-green)](https://marketplace.visualstudio.com/items?itemName=alpaquitay-ai.alpaquitay-ai)
 [![Open VSX](https://img.shields.io/badge/Open%20VSX-published-green)](https://open-vsx.org/extension/alpaquitay-ai/alpaquitay-ai)
 [![Stars](https://img.shields.io/github/stars/sergioide007/alpaquitay-ai?style=social)](https://github.com/sergioide007/alpaquitay-ai/stargazers)
@@ -93,7 +93,7 @@ These events flow from the extension host → the Hub webview → the **Changes*
 | Command | Shortcut | What it does |
 |---------|----------|--------------|
 | `alpaquitay-ai.show-agent-changes` | — | Open/switch to the Changes tab in the hub. |
-| `alpaquitay-ai.verifyPullRequest` | — | Compare a PR ref with its base, inspect added content for risky paths/secrets and show a bounded diff report. |
+| `alpaquitay-ai.verifyPullRequest` | — | Compare a PR ref with its base: risky paths/secrets, spec and ADR traceability, layer dependency gate, blast radius and, with a provider configured, an AI architecture review. |
 
 ---
 
@@ -128,7 +128,7 @@ Every request is perceived, routed to exactly one lane, previewed before any wri
 | `postmortem <log>` | Classify a pasted failure (build/test/lint/write) |
 | `diff <ruta>` | Show pending diff for a file |
 | `si aplicar` | Review + checkpoint + write all pending diffs |
-| `verificar PR <rama> [base]` | Compare a PR ref against its base, review added content for secrets/risky paths and show a bounded diff report |
+| `verificar PR <rama> [base]` | Compare a PR ref against its base: secrets/risky paths, `SPEC-XXX` and ADR traceability, layer dependency gate, blast radius and bounded diff; adds an AI architecture review when a provider is configured |
 | `no` | Discard all pending diffs |
 | `promover` | Promote last idea to spec.md epic |
 | `si` | Confirm proposed route |

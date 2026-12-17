@@ -147,8 +147,8 @@ describe('FilesystemMCP — smart progressive reading', () => {
     const first = memory.getLevel('class').filter(e => e.parentKey === 'svc.ts');
     const methods = memory.getLevel('method').filter(e => e.parentKey === 'svc.ts');
     expect(first.length).toBe(1);
-    expect(first[0].key).toBe('class:Svc');
-    expect(methods.some(m => m.key === 'method:Svc.work')).toBe(true);
+    expect(first[0].key).toBe('svc.ts#class:Svc');
+    expect(methods.some(m => m.key === 'svc.ts#method:Svc.work')).toBe(true);
 
     // Second read must replace, not duplicate.
     await tool('read_outline').execute({ path: 'svc.ts' });

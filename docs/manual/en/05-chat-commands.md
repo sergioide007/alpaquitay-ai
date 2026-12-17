@@ -101,7 +101,13 @@ Compares a PR branch against its base **locally**, without applying anything or 
 verificar PR origin/feature/widget contra main
 ```
 
-The report shows the touched files, added and removed lines, a bounded diff and the blockers found (protected paths, secrets, paths outside the repository). It is a fast preliminary review: it does not run the PR's build or tests. The same flow is available as the **Alpaquitay AI: Verify Pull Request** command in the palette and the quick menu.
+The report shows the touched files, added and removed lines, a bounded diff and the blockers found (protected paths, secrets, paths outside the repository). Above the diff it adds the context of the change:
+
+- **Traceability**: `spec.md` tasks cited as `#SPEC-007` or `[SPEC: 007]` in commits, or `SPEC-007` in the branch name, plus related ADRs.
+- **Dependency direction**: `domain/`, `application/`, `infrastructure/` and `presentation/` folders block; convention names such as `services/` or `controllers/` only warn.
+- **Blast radius**: symbols that changed and the files importing them.
+
+The gate and blast radius are heuristics and do not replace human review. If an AI provider is configured, it also receives a briefing (spec, ADRs and signatures) for an architecture review; cloud providers go through the privacy boundary. It is a fast preliminary review: it does not run the PR's build or tests. The same flow is available as the **Alpaquitay AI: Verify Pull Request** command in the palette and the quick menu.
 
 ## promover
 

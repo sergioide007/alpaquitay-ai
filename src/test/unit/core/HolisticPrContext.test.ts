@@ -22,8 +22,10 @@ interface GitMockOpts {
   show?: Record<string, string>;
 }
 
-function gitMock(opts: GitMockOpts): GitExec {
-  return async command => {
+/** Serves both runners: argv (holistic context) and the validated command string (diff). */
+function gitMock(opts: GitMockOpts): (input: string | string[]) => ReturnType<GitExec> {
+  return async (input: string | string[]) => {
+    const command = Array.isArray(input) ? `git ${input.join(' ')}` : input;
     if (command.startsWith('git diff --name-status')) { return { stdout: opts.nameStatus ?? '', stderr: '' }; }
     if (command.startsWith('git diff --unified')) { return { stdout: opts.patch ?? '', stderr: '' }; }
     if (command.startsWith('git diff --shortstat')) { return { stdout: opts.stat ?? '', stderr: '' }; }

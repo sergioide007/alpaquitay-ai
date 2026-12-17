@@ -8,6 +8,25 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.16.1] — 2026-12-17
+
+### Security
+- **Command injection in the holistic PR review (3.16.0).** File names taken from the PR under review were interpolated into a shell command (`git show <ref>:<path>`), so a crafted name could run commands on the reviewer's machine. Git now receives an argument vector and no shell is involved. **If you use `verificar PR` on 3.16.0, upgrade.**
+
+### Fixed
+- **Structural parser** (`read_outline`, `read_symbol`, blast radius): quotes inside regex literals or JSX text and nested template literals no longer corrupt the rest of the file; multi-line signatures, expression arrows and unions get their real range; members such as `delete()`, exported constants and CommonJS exports are listed; Black-formatted Python keeps its body; Java generics and same-line annotations and Go generics are detected.
+- **Dependency gate**: multi-line imports, `fs/promises`, TS path aliases and Java/Python/Go package imports are now checked; string literals are no longer read as imports.
+- **Gate false blockers**: `app/` (Next.js, Angular) and feature `domains/` folders are not treated as layers, and deleted files are not analysed.
+- **Blast radius** compares symbol contents against the merge base: edits that keep line numbers are detected and shifted-but-unchanged symbols are not reported. Renamed and non-ASCII paths are analysed.
+- **Traceability**: `SPEC-007` in a branch name and `[SPEC: SPEC-007]` are recognised. ADR discovery no longer matches names like `cuadro.md`, and reads `## Status` sections.
+- If the holistic context cannot be assembled, the report now says the gate did not run instead of staying silent.
+- Log investigation reads full source files; `ValidateAgainstSpecSkill` finds nested sources (e.g. `src/main/java/...`); symbol memory no longer collides between files.
+
+### Changed
+- Violations in convention folders (`services/`, `controllers/`, `adapters/`…) are warnings. Only explicit `domain/`, `application/`, `infrastructure/` and `presentation/` block.
+
+---
+
 ## [3.16.0] — 2026-12-16
 
 ### Added
