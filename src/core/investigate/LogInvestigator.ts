@@ -93,7 +93,7 @@ export async function collectEvidence(mcp: MCPExecutor, question: string, hinted
   const per = Math.max(1500, Math.floor(budget / Math.max(1, files.length)));
   for (const rel of files) {
     try {
-      const f = await mcp.executeTool('filesystem', 'read_file', { path: rel }) as { content: string };
+      const f = await mcp.executeTool('filesystem', 'read_file', { path: rel, full: true }) as { content: string };
       const c = condenseLog(f.content.slice(-MAX_READ_CHARS), per);
       if (c.excerpt.trim()) { evidence.push({ source: rel, ...c }); }
     } catch { /* unreadable: skip, never fail the analysis */ }

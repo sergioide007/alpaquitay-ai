@@ -8,7 +8,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { SpecData, SpecTask } from '../interfaces';
 import { SpecManager } from '../SpecManager';
@@ -28,7 +28,7 @@ import {
 import { PullRequestFile } from './PrVerification';
 import type { DecisionEntry } from './DecisionLog';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -106,8 +106,12 @@ export interface HolisticPrOptions {
   prBody?: string;
 }
 
+/**
+ * Git runner. Receives an argument vector, never a shell string: file names come
+ * from the PR under review and are therefore attacker-controlled.
+ */
 export interface GitExec {
-  (command: string): Promise<{ stdout: string; stderr: string }>;
+  (args: string[]): Promise<{ stdout: string; stderr: string }>;
 }
 
 export interface HolisticPrDeps {
@@ -125,15 +129,19 @@ export interface HolisticPrDeps {
 
 const SPEC_REF_RES = [
   /#SPEC-0*(\d+)/i,
-  /\[SPEC:\s*0*(\d+)\]/i,
+  /\[SPEC:\s*(?:SPEC-)?0*(\d+)\]/i,
 ];
 
-export function extractSpecRefs(text: string): string[] {
+/** Branch names cannot carry `:` or `[` — accept `feature/SPEC-007-x`. */
+const BRANCH_REF_RE = /(?:^|[/_-])SPEC[-_]?0*(\d+)(?=$|[/_-])/i;
+
+const specId = (n: string) => `SPEC-${String(parseInt(n, 10)).padStart(3, '0')}`;
+
+export function extractSpecRefs(text: string, source: SpecLink['source'] = 'commit'): string[] {
   const ids = new Set<string>();
-  for (const re of SPEC_REF_RES) {
-    for (const m of text.matchAll(new RegExp(re.source, 'gi'))) {
-      ids.add(`SPEC-${String(parseInt(m[1], 10)).padStart(3, '0')}`);
-    }
+  const patterns = source === 'branch' ? [...SPEC_REF_RES, BRANCH_REF_RE] : SPEC_REF_RES;
+  for (const re of patterns) {
+    for (const m of text.matchAll(new RegExp(re.source, 'gi'))) { ids.add(specId(m[1])); }
   }
   return [...ids];
 }
@@ -180,7 +188,8 @@ export function taskContextLines(markdown: string, task: SpecTask, maxLines = 14
 
 // ── ADR discovery ─────────────────────────────────────────────────────────────
 
-const ADR_FILE_RE = /(^|\/)(ADR[-_ ]?\d+.*\.md|.*adr.*\.md)$/i;
+// `adr` must be a whole word: "cuadro.md" or "padron.md" are not decision records.
+const ADR_FILE_RE = /(^|\/)(adr[-_ ]?\d+[^/]*|([^/]*[-_ .])?adrs?([-_ .][^/]*)?)\.md$/i;
 const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', 'out', 'target', 'vendor',
   '.venv', 'venv', '__pycache__', '.next', 'coverage', '.alpaquitay-tmp',
@@ -216,18 +225,22 @@ function adrIdOf(rel: string): string {
   return m ? `ADR-${m[1].padStart(3, '0')}` : base.replace(/\.MD$/, '');
 }
 
-function adrTitleAndStatus(content: string): { title: string; status: string } {
-  const lines = content.split('\n').slice(0, 40);
+function adrTitleAndStatus(content: string, rel: string): { title: string; status: string } {
+  const lines = content.split('\n').slice(0, 40).map(l => l.trim());
   let title = '';
   let status = '';
-  for (const l of lines) {
-    const h = l.match(/^#{1,3}\s+(.+)/);
+  for (let i = 0; i < lines.length && !(title && status); i++) {
+    const h = lines[i].match(/^#{1,3}\s+(.+)/);
     if (h && !title) { title = h[1].trim(); }
-    const s = l.match(/status\s*[:=]\s*([\w-]+)/i);
-    if (s && !status) { status = s[1]; }
-    if (title && status) { break; }
+    if (status) { continue; }
+    const inline = lines[i].match(/(?:status|estado)\**\s*[:=]\s*\**\s*([\p{L}\w-]+)/iu);
+    if (inline) { status = inline[1]; continue; }
+    // Nygard template: "## Status" followed by the value on its own line.
+    if (/^#{1,4}\s*(status|estado)\s*$/i.test(lines[i])) {
+      status = lines.slice(i + 1).find(l => l)?.match(/^\**\s*([\p{L}\w-]+)/u)?.[1] ?? '';
+    }
   }
-  return { title: title || path.basename(''), status: status || 'unknown' };
+  return { title: title || path.basename(rel, '.md'), status: status || 'unknown' };
 }
 
 // ── Symbol diff & blast radius ────────────────────────────────────────────────
@@ -240,23 +253,32 @@ function topLevelSymbols(outline: ReturnType<typeof parseOutline>): SymbolInfo[]
   return outline.symbols.filter(s => !s.parent);
 }
 
-function diffSymbols(
-  base: ReturnType<typeof parseOutline> | null,
-  head: ReturnType<typeof parseOutline>,
-  file: string,
-): ChangedSymbol[] {
-  const baseMap = new Map((base ? topLevelSymbols(base) : []).map(s => [`${s.kind}:${s.name}`, s]));
-  const headMap = new Map(topLevelSymbols(head).map(s => [`${s.kind}:${s.name}`, s]));
-  const out: ChangedSymbol[] = [];
-  for (const [key, s] of headMap) {
-    const b = baseMap.get(key);
-    if (!b) { out.push({ file, name: s.name, kind: s.kind, change: 'added', signature: s.signature }); }
-    else if (b.signature !== s.signature || b.startLine !== s.startLine || b.endLine !== s.endLine) {
-      out.push({ file, name: s.name, kind: s.kind, change: 'modified', signature: s.signature });
-    }
+/** Top-level symbols with their source text, so changes are detected by content, not position. */
+function symbolBodies(file: string, content: string): Map<string, { symbol: SymbolInfo; body: string }> {
+  const lines = content.split('\n').map(l => l.trimEnd());
+  const out = new Map<string, { symbol: SymbolInfo; body: string }>();
+  for (const s of topLevelSymbols(parseOutline(file, content))) {
+    const key = `${s.kind}:${s.name}`;
+    const body = lines.slice(s.startLine - 1, s.endLine).join('\n');
+    const prev = out.get(key); // overloads share a key
+    out.set(key, { symbol: s, body: prev ? `${prev.body}\n${body}` : body });
   }
-  for (const [key, s] of baseMap) {
-    if (!headMap.has(key)) { out.push({ file, name: s.name, kind: s.kind, change: 'removed', signature: s.signature }); }
+  return out;
+}
+
+function diffSymbols(baseContent: string, headContent: string, file: string): ChangedSymbol[] {
+  const base = symbolBodies(file, baseContent);
+  const head = symbolBodies(file, headContent);
+  const out: ChangedSymbol[] = [];
+  const add = (s: SymbolInfo, change: ChangedSymbol['change']) =>
+    out.push({ file, name: s.name, kind: s.kind, change, signature: s.signature });
+  for (const [key, h] of head) {
+    const b = base.get(key);
+    if (!b) { add(h.symbol, 'added'); }
+    else if (b.body !== h.body) { add(h.symbol, 'modified'); }
+  }
+  for (const [key, b] of base) {
+    if (!head.has(key)) { add(b.symbol, 'removed'); }
   }
   return out;
 }
@@ -275,7 +297,7 @@ export class HolisticPrContextAssembler {
     const { execGit } = this.deps;
 
     // 1. Commits in base..head (PR commits, not the merge-base diff).
-    const log = await execGit(`git log --format=%H%x1f%s%x1f%b%x1e ${base}..${head} --`)
+    const log = await execGit(['log', '--format=%H%x1f%s%x1f%b%x1e', `${base}..${head}`, '--'])
       .then(r => r.stdout).catch(() => '');
     const commits = parseCommitLog(log);
 
@@ -283,7 +305,7 @@ export class HolisticPrContextAssembler {
     const specLinks: SpecLink[] = [];
     const seen = new Set<string>();
     const addLinks = (text: string, source: SpecLink['source'], commit?: CommitInfo) => {
-      for (const id of extractSpecRefs(text)) {
+      for (const id of extractSpecRefs(text, source)) {
         const k = `${id}:${source}:${commit?.hash ?? ''}`;
         if (seen.has(k)) { continue; }
         seen.add(k);
@@ -410,7 +432,7 @@ export class HolisticPrContextAssembler {
       try { content = await this.deps.readWorkspaceFile(rel); } catch { continue; }
       const head = content.split('\n').slice(0, 80).join('\n');
       const id = adrIdOf(rel);
-      const { title, status } = adrTitleAndStatus(content);
+      const { title, status } = adrTitleAndStatus(content, rel);
 
       let reason = '';
       if (taskAdrs.has(id)) { reason = `Linked from spec task ADRs (${tasks.filter(t => t.adrs.includes(id)).map(t => t.id).join(', ')})`; }
@@ -427,12 +449,13 @@ export class HolisticPrContextAssembler {
 
   private async checkViolations(files: PullRequestFile[], head: string): Promise<DependencyViolation[]> {
     const violations: DependencyViolation[] = [];
-    for (const f of files.filter(f => isCodePath(f.path)).slice(0, 60)) {
+    // Deleted files have no head version: reading the checkout would blame the PR for removed code.
+    const present = files.filter(f => isCodePath(f.path) && !f.status.startsWith('D'));
+    for (const f of present.slice(0, 60)) {
       let content = '';
       try {
-        content = (await this.deps.execGit(`git show ${head}:${f.path}`)).stdout;
-      } catch { /* file may be deleted or ref unavailable */ }
-      if (!content) {
+        content = (await this.deps.execGit(['show', `${head}:${f.path}`])).stdout;
+      } catch { /* ref unavailable */
         try { content = await this.deps.readWorkspaceFile(f.path); } catch { continue; }
       }
       if (!content.trim()) { continue; }
@@ -450,6 +473,11 @@ export class HolisticPrContextAssembler {
     const codeFiles = files.filter(f => isCodePath(f.path)).slice(0, MAX_OUTLINE_FILES);
     if (!codeFiles.length) { return { changedSymbols: [], blastRadius: [] }; }
 
+    // Same reference point as `git diff base...head`: commits that landed on base
+    // after branching must not show up as changes of this PR.
+    const mergeBase = await this.deps.execGit(['merge-base', base, head])
+      .then(r => r.stdout.trim() || base).catch(() => base);
+
     const changedSymbols: ChangedSymbol[] = [];
     // moduleKey(changed path) → exported symbol names that changed
     const moduleSymbols = new Map<string, Set<string>>();
@@ -457,21 +485,22 @@ export class HolisticPrContextAssembler {
     for (const f of codeFiles) {
       let baseContent = '';
       let headContent = '';
-      try { baseContent = (await this.deps.execGit(`git show ${base}:${f.path}`)).stdout; } catch { /* added file */ }
-      try { headContent = (await this.deps.execGit(`git show ${head}:${f.path}`)).stdout; } catch { /* deleted file */ }
+      try { baseContent = (await this.deps.execGit(['show', `${mergeBase}:${f.oldPath ?? f.path}`])).stdout; } catch { /* added file */ }
+      try { headContent = (await this.deps.execGit(['show', `${head}:${f.path}`])).stdout; } catch { /* deleted file */ }
       if (!headContent && !baseContent) {
         try { headContent = await this.deps.readWorkspaceFile(f.path); } catch { /* gone */ }
       }
       if (!headContent && !baseContent) { continue; }
-      const headOutline = headContent ? parseOutline(f.path, headContent) : null;
-      const baseOutline = baseContent ? parseOutline(f.path, baseContent) : null;
-      const diffs = diffSymbols(baseOutline, headOutline ?? parseOutline(f.path, ''), f.path);
+      const diffs = diffSymbols(baseContent, headContent, f.path);
       if (!diffs.length) { continue; }
       changedSymbols.push(...diffs.slice(0, MAX_CHANGED_SYMBOLS));
-      const key = moduleKey(f.path);
-      const names = new Set(diffs.map(d => d.name));
-      const prev = moduleSymbols.get(key);
-      if (prev) { names.forEach(n => prev.add(n)); } else { moduleSymbols.set(key, names); }
+      // A renamed module is still imported by its old path until callers are updated.
+      for (const modulePath of [f.path, ...(f.oldPath ? [f.oldPath] : [])]) {
+        const key = moduleKey(modulePath);
+        const names = moduleSymbols.get(key) ?? new Set<string>();
+        diffs.forEach(d => names.add(d.name));
+        moduleSymbols.set(key, names);
+      }
     }
 
     // Find dependents: workspace files importing changed symbols from changed modules.
@@ -492,13 +521,15 @@ export class HolisticPrContextAssembler {
         if (!content) { continue; }
         const imports = parseNamedImports(content);
         for (const imp of imports) {
-          if (!imp.names.length) { continue; }
+          if (!imp.names.length && !imp.alias) { continue; }
           const resolved = imp.specifier.startsWith('.')
             ? moduleKey(this.resolveRel(rel, imp.specifier))
             : imp.specifier; // bare specifier can't resolve to a workspace module
           const target = moduleSymbols.get(resolved);
           if (!target) { continue; }
-          const hits = imp.names.filter(n => target.has(n));
+          const hits = imp.alias
+            ? [...target].filter(n => content.includes(`${imp.alias}.${n}`))
+            : imp.names.filter(n => target.has(n));
           if (!hits.length) { continue; }
           if (!dependents.has(resolved)) { dependents.set(resolved, new Map()); }
           const symMap = dependents.get(resolved)!;
@@ -616,8 +647,8 @@ export function createHolisticPrDeps(
   specManager?: SpecManager,
   execImpl?: GitExec,
 ): HolisticPrDeps {
-  const execGit: GitExec = execImpl ?? (async command => {
-    const { stdout, stderr } = await execAsync(command, {
+  const execGit: GitExec = execImpl ?? (async args => {
+    const { stdout, stderr } = await execFileAsync('git', args, {
       cwd: workspaceRoot, timeout: 30_000, maxBuffer: 8 * 1024 * 1024,
     });
     return { stdout, stderr };

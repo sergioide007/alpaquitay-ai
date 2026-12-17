@@ -2,31 +2,40 @@ import { AgentStep, SkillContext } from '../../core/interfaces';
 import { DeepAgentSkill } from '../DeepAgentSkill';
 
 const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|java|kt|py|go|rs|cs|cpp|c|h|php|rb|swift)$/i;
+const SKIP_DIR = /^(node_modules|\.git|\.alpaquitay|dist|build|out|coverage|__pycache__|\.next|target|vendor|\.venv|venv)$/i;
 const MAX_OUTLINES = 10;
+const MAX_FILES = 200;
+const MAX_DEPTH = 8; // src/main/java/com/acme/shop/orders is already 6 deep
+
+type Entry = { name: string; isDirectory: boolean };
+
+/** Breadth-first walk, so shallow files are listed (and outlined) first. */
+async function collectCode(ctx: SkillContext, root: string): Promise<string[]> {
+  const found: string[] = [];
+  const queue: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }];
+  while (queue.length && found.length < MAX_FILES) {
+    const { dir, depth } = queue.shift()!;
+    let entries: Entry[];
+    try {
+      entries = (await ctx.mcp.executeTool('filesystem', 'list_files', { path: dir }) as Entry[]) ?? [];
+    } catch { continue; }
+    for (const e of entries) {
+      const path = dir === '.' ? e.name : `${dir}/${e.name}`;
+      if (e.isDirectory) {
+        if (depth < MAX_DEPTH && !SKIP_DIR.test(e.name)) { queue.push({ dir: path, depth: depth + 1 }); }
+      } else if (CODE_EXT.test(e.name) && found.length < MAX_FILES) {
+        found.push(path);
+      }
+    }
+  }
+  return found;
+}
 
 async function listSourceFiles(ctx: SkillContext): Promise<string> {
-  const candidates = ['src', 'lib', 'app', '.'];
-  const codeFiles: string[] = [];
-  for (const dir of candidates) {
-    try {
-      const entries = await ctx.mcp.executeTool('filesystem', 'list_files', { path: dir }) as Array<{ name: string; isDirectory: boolean }>;
-      const files = (entries ?? []).map(e => e.name);
-      if (files.length === 0) { continue; }
-      // One level of recursion into source dirs so nested packages are seen.
-      const subdirs = (entries ?? []).filter(e => e.isDirectory && !/^(node_modules|\.git|dist|build|out|coverage|__pycache__|\.next|target|vendor)$/i.test(e.name));
-      for (const sub of subdirs.slice(0, 12)) {
-        try {
-          const subEntries = await ctx.mcp.executeTool('filesystem', 'list_files', { path: `${dir}/${sub.name}` }) as Array<{ name: string; isDirectory: boolean }>;
-          for (const e of subEntries ?? []) {
-            if (!e.isDirectory && CODE_EXT.test(e.name)) { codeFiles.push(`${dir}/${sub.name}/${e.name}`); }
-          }
-        } catch { /* skip */ }
-      }
-      for (const name of files) {
-        if (CODE_EXT.test(name)) { codeFiles.push(`${dir}/${name}`); }
-      }
-      if (codeFiles.length > 0) { break; }
-    } catch { /* try next */ }
+  let codeFiles: string[] = [];
+  for (const dir of ['src', 'lib', 'app', '.']) {
+    codeFiles = await collectCode(ctx, dir);
+    if (codeFiles.length) { break; }
   }
   if (!codeFiles.length) { return 'No source files found.'; }
 

@@ -35,7 +35,7 @@
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Índice del manual">
-  <p class="side-title">Manual de uso <span class="ver">v3.16.0</span></p>
+  <p class="side-title">Manual de uso <span class="ver">v3.16.1</span></p>
   <ol class="chapters">
 <li><a href="../"><span class="n">00</span>Inicio</a></li>
 <li><a href="../instalacion/"><span class="n">01</span>Instalación y primeros pasos</a></li>
@@ -204,7 +204,13 @@
 <p>Compara una rama de PR con su base <strong>en local</strong>, sin aplicar nada ni cambiar de rama:</p>
 <div class="code" data-lang="Texto"><pre><code class="language-text">verificar PR origin/feature/widget contra main
 </code></pre></div>
-<p>El reporte muestra los archivos tocados, las líneas añadidas y eliminadas, un diff acotado y los bloqueos encontrados (rutas protegidas, secretos, rutas fuera del repositorio). Es una revisión rápida previa: no ejecuta build ni tests del PR. El mismo flujo está disponible como comando <strong>Alpaquitay AI: Verify Pull Request</strong> en la paleta y en el menú rápido.</p>
+<p>El reporte muestra los archivos tocados, las líneas añadidas y eliminadas, un diff acotado y los bloqueos encontrados (rutas protegidas, secretos, rutas fuera del repositorio). Antes del diff añade el contexto del cambio:</p>
+<ul>
+<li><strong>Trazabilidad</strong>: tareas de <code>spec.md</code> citadas como <code>#SPEC-007</code> o <code>[SPEC: 007]</code> en commits, o <code>SPEC-007</code> en el nombre de la rama, y los ADR relacionados.</li>
+<li><strong>Dirección de dependencias</strong>: las carpetas <code>domain/</code>, <code>application/</code>, <code>infrastructure/</code> y <code>presentation/</code> bloquean; nombres de convención como <code>services/</code> o <code>controllers/</code> solo avisan.</li>
+<li><strong>Radio de impacto</strong>: símbolos que cambiaron y archivos que los importan.</li>
+</ul>
+<p>El gate y el radio de impacto son heurísticos: no sustituyen a la revisión humana. Si hay un proveedor de IA configurado, se le envía además un resumen (spec, ADR y firmas) para una revisión de arquitectura; con proveedores en la nube pasa por la frontera de privacidad. Es una revisión rápida previa: no ejecuta build ni tests del PR. El mismo flujo está disponible como comando <strong>Alpaquitay AI: Verify Pull Request</strong> en la paleta y en el menú rápido.</p>
 <h2 id="promover">promover</h2>
 <p>Toma la última idea guardada en la bandeja (<code>.alpaquitay/ideas.json</code>) y la añade a <code>spec.md</code> como épica con tareas. Como escribe <code>spec.md</code>, primero comprueba la carpeta y guarda un <em>checkpoint</em>.</p>
 <h2 id="si">si</h2>
@@ -212,7 +218,7 @@
 
 <div class="doc-foot">
   <a class="edit" href="https://github.com/sergioide007/alpaquitay-ai/edit/main/docs/manual/es/05-comandos-chat.md">Proponer una mejora a esta página</a>
-  <span>Manual para Alpaquitay AI 3.16.0 · MIT</span>
+  <span>Manual para Alpaquitay AI 3.16.1 · MIT</span>
 </div>
 <nav class="pager" aria-label="Capítulos">
 <a class="prev" href="../work/"><span>Anterior</span>Work · spec, tablero y chat</a>

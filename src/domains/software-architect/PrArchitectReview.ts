@@ -37,15 +37,19 @@ export function formatArchitectReviewMarkdown(data: ArchitectReviewData): string
   if (data.businessAlignment) { lines.push(`\n**Business alignment:** ${data.businessAlignment}`); }
   if (data.architecturalFit) { lines.push(`\n**Architectural fit:** ${data.architecturalFit}`); }
   if (data.blastRadiusAssessment) { lines.push(`\n**Blast radius:** ${data.blastRadiusAssessment}`); }
-  if (data.boundaryRisks?.length) {
+  // Small models often return a plain string where an array was requested.
+  const list = <T>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : v ? [v as unknown as T] : []);
+  const risks = list(data.boundaryRisks).map(r => (typeof r === 'string' ? { risk: r as string } as NonNullable<ArchitectReviewData['boundaryRisks']>[number] : r));
+  if (risks.length) {
     lines.push('\n**Boundary risks:**');
-    for (const r of data.boundaryRisks.slice(0, 8)) {
+    for (const r of risks.slice(0, 8)) {
       lines.push(`- [${r.severity ?? 'medium'}] ${r.risk}${r.recommendation ? ` → ${r.recommendation}` : ''}`);
     }
   }
-  if (data.recommendations?.length) {
+  const recommendations = list(data.recommendations);
+  if (recommendations.length) {
     lines.push('\n**Recommendations:**');
-    for (const r of data.recommendations.slice(0, 6)) { lines.push(`- ${r}`); }
+    for (const r of recommendations.slice(0, 6)) { lines.push(`- ${r}`); }
   }
   return lines.join('\n') || '_AI review returned no structured output._';
 }

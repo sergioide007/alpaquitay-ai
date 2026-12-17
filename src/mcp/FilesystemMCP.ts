@@ -98,6 +98,7 @@ export class FilesystemMCP implements MCPServer {
           const rel = this.relative(filePath);
           const outline = this.outlineFor(rel, content);
           const wanted = String(params.symbol ?? '').trim();
+          if (!wanted) { throw new Error('read_symbol requires a symbol name. Use read_outline to list them.'); }
           const kindFilter = params.kind ? String(params.kind).toLowerCase() : undefined;
           const pool = kindFilter ? outline.symbols.filter(s => s.kind === kindFilter) : outline.symbols;
           const exact = pool.filter(s => s.name === wanted);
