@@ -8,6 +8,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.17.0] — 2026-12-17
+
+### Added
+- **PR review view** in the Changes tab: verdict, stats, findings, changed symbols, ADRs, AI review and a filterable file list with colored diffs. Live agent diffs are colored too.
+
+### Security
+- `git_commit` and the other Git MCP tools run without a shell.
+
+### Fixed
+- PR blast radius covers the whole repository when a subfolder is open.
+
+---
+
 ## [3.16.1] — 2026-12-17
 
 ### Security

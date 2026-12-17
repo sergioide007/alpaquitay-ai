@@ -39,7 +39,8 @@ import { CheckpointManager } from '../core/harness/CheckpointManager';
 import { emptyEcon, recordLlm, recordLocal, econChip, ECON_FILE, EconState } from '../core/platform/Economy';
 import { isUsableRoot, friendlyFsError, workspaceRootHelp, assertWritableRoot } from '../core/WorkspaceRoot';
 import { resolveSourceDirPlaceholder, toWorkspaceRelative } from '../core/WorkspacePath';
-import { verifyPullRequestDiff, pullRequestVerificationMarkdown } from '../core/harness/PrVerification';
+import { verifyPullRequestDiff } from '../core/harness/PrVerification';
+import { prReviewModel, PR_REVIEW_CSS, PR_REVIEW_JS } from './PrReviewView';
 import { HolisticPrContextAssembler, createHolisticPrDeps, holisticBriefingMarkdown } from '../core/harness/HolisticPrContext';
 import { FilesystemMCP } from '../mcp/FilesystemMCP';
 import { specPathHints, sourceRule } from '../core/context/PathHints';
@@ -653,7 +654,8 @@ export class MainPanel {
             result.aiReview = (await reviewPullRequestWithArchitect(provider, this.workspaceRoot, result.holistic)) ?? undefined;
           }
         }
-        this._post({ type: 'chat-chunk', content: pullRequestVerificationMarkdown(result) });
+        this._post({ type: 'pr-review', model: prReviewModel(result) });
+        this._post({ type: 'chat-chunk', content: `Revisión lista en la pestaña **Changes**: ${result.files.length} archivo(s), ${result.blockers.length} bloqueo(s), ${result.warnings.length} aviso(s).` });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         this._post({ type: 'chat-chunk', content: `No pude verificar el PR: ${detail}` });
@@ -3814,7 +3816,7 @@ export class MainPanel {
 </head>
 <body>
 ${this._htmlBody()}
-<script nonce="${nonce}">${catalogInject}${this._htmlScript()}</script>
+<script nonce="${nonce}">${catalogInject}${this._htmlScript()}${PR_REVIEW_JS}</script>
 </body>
 </html>`;
   }
@@ -4177,7 +4179,7 @@ input:disabled+.sl-tog{opacity:.4;cursor:not-allowed}
 .thought-item.file-change pre{max-height:360px;overflow:auto;margin:8px 0 0;padding:8px;background:var(--bg1);border:1px solid var(--border);border-radius:var(--radius);font:10px/1.5 var(--mono);white-space:pre}
 @keyframes fadeIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 .empty-changes{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px;font-style:italic}
-`;
+${PR_REVIEW_CSS}`;
   }
 
   private _htmlBody(): string {
@@ -5119,7 +5121,7 @@ function appendFileChange(sessionId, path, status, diff, added, removed, timesta
   summary.textContent = (labels[status] || status) + ': ' + path + ' (+' + added + '/-' + removed + ')';
   const pre = document.createElement('pre');
   const maxDiffLength = 16000;
-  pre.textContent = diff.length > maxDiffLength ? diff.slice(0, maxDiffLength) + String.fromCharCode(10) + '… diff truncated in feed; use the full diff in Work.' : diff;
+  paintDiff(pre, diff.length > maxDiffLength ? diff.slice(0, maxDiffLength) + String.fromCharCode(10) + '… diff truncated in feed; use the full diff in Work.' : diff);
   details.append(summary, pre);
   const time = document.createElement('span');
   time.className = 'ts';
