@@ -32,6 +32,7 @@
   <button class="icon-btn" id="themeBtn" aria-label="Cambiar entre tema claro y oscuro"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 7 7 5.5 5.5 0 0 1-7-7Z"/></svg></button>
   <a class="icon-btn" href="https://github.com/sergioide007/alpaquitay-ai" aria-label="Código fuente en GitHub"><svg viewBox="0 0 16 16" aria-hidden="true" class="fill"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
   <a class="cta" href="https://marketplace.visualstudio.com/items?itemName=alpaquitay-ai.alpaquitay-ai">Instalar</a>
+  <a class="cta" href="https://open-vsx.org/extension/alpaquitay-ai/alpaquitay-ai">Open VSX</a>
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Índice del manual">
@@ -137,7 +138,7 @@
 <tr>
 <td><code>alpaquitay-ai.preferredProvider</code></td>
 <td><code>auto</code></td>
-<td><code>auto</code>, <code>ollama</code>, <code>lmstudio</code>, <code>local-wasm</code>, <code>anthropic</code> u <code>openai</code>. <code>auto</code> prueba primero los locales.</td>
+<td><code>auto</code>, <code>anthropic</code>, <code>openai</code>, <code>qwen</code>, <code>gemini</code>, <code>kimi</code>, <code>zhipu</code>, <code>openrouter</code>, <code>github-models</code>, <code>workers-ai</code>, <code>ollama</code>, <code>lmstudio</code> o <code>local-wasm</code>. <code>auto</code> prueba primero los locales.</td>
 </tr>
 <tr>
 <td><code>alpaquitay-ai.anthropic.model</code></td>
@@ -158,6 +159,36 @@
 <td><code>alpaquitay-ai.openai.baseUrl</code></td>
 <td><code>https://api.openai.com/v1</code></td>
 <td>Para Azure OpenAI o proxies.</td>
+</tr>
+<tr>
+<td><code>alpaquitay-ai.openai.reasoningEffort</code></td>
+<td>vacío</td>
+<td>Esfuerzo de razonamiento para modelos de OpenAI con razonamiento: <code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code> o <code>max</code>. Vacío usa el valor del proveedor.</td>
+</tr>
+<tr>
+<td><code>alpaquitay-ai.qwen.model</code> / <code>alpaquitay-ai.qwen.baseUrl</code></td>
+<td><code>qwen3.8-flash</code> / <code>https://dashscope-intl.aliyuncs.com/compatible-mode/v1</code></td>
+<td>Proveedor Qwen (Alibaba Cloud, modo compatible con OpenAI).</td>
+</tr>
+<tr>
+<td><code>alpaquitay-ai.gemini.model</code> / <code>alpaquitay-ai.gemini.baseUrl</code></td>
+<td><code>gemini-4-carbon</code> / <code>https://generativelanguage.googleapis.com/v1beta</code></td>
+<td>Proveedor Gemini (Google).</td>
+</tr>
+<tr>
+<td><code>alpaquitay-ai.kimi.model</code> / <code>alpaquitay-ai.kimi.baseUrl</code></td>
+<td><code>kimi-k3.1-pro</code> / <code>https://api.moonshot.ai/v1</code></td>
+<td>Proveedor Kimi (Moonshot AI).</td>
+</tr>
+<tr>
+<td><code>alpaquitay-ai.zhipu.model</code> / <code>alpaquitay-ai.zhipu.baseUrl</code></td>
+<td><code>glm-5.4</code> / <code>https://api.z.ai/api/paas/v4</code></td>
+<td>Proveedor Z.ai GLM.</td>
+</tr>
+<tr>
+<td><code>alpaquitay-ai.openrouter.model</code> / <code>alpaquitay-ai.openrouter.baseUrl</code></td>
+<td><code>meta-llama/llama-3.3-70b-instruct:free</code> / <code>https://openrouter.ai/api/v1</code></td>
+<td>Proveedor OpenRouter.</td>
 </tr>
 <tr>
 <td><code>alpaquitay-ai.ollama.endpoint</code></td>
@@ -198,6 +229,44 @@
 <td><code>alpaquitay-ai.orgContext</code></td>
 <td>vacío</td>
 <td>Nombre o contexto de tu organización.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="enrutado-de-tareas">Enrutado de tareas</h3>
+<p>Con <code>alpaquitay-ai.routing.enabled</code> el arnés elige modelo según la tarea en lugar de un único proveedor.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Ajuste</th>
+<th>Por defecto</th>
+<th>Descripción</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>alpaquitay-ai.routing.enabled</code></td>
+<td><code>false</code></td>
+<td>Enrutado inteligente por tarea: elige el modelo según el perfil (explore/code/architect).</td>
+</tr>
+<tr>
+<td><code>alpaquitay-ai.routing.fallback</code></td>
+<td><code>retry</code></td>
+<td>Política ante errores transitorios de proveedores: <code>off</code>, <code>retry</code> o <code>retry-switch</code>.</td>
+</tr>
+<tr>
+<td><code>alpaquitay-ai.routing.exploreModel</code></td>
+<td>vacío</td>
+<td>Fija el modelo para exploración y lectura (<code>provider:model</code> o id de modelo); vacío = automático.</td>
+</tr>
+<tr>
+<td><code>alpaquitay-ai.routing.codeModel</code></td>
+<td>vacío</td>
+<td>Fija el modelo para edición, tests y <em>tool calling</em>; vacío = automático.</td>
+</tr>
+<tr>
+<td><code>alpaquitay-ai.routing.architectModel</code></td>
+<td>vacío</td>
+<td>Fija el modelo para diseño, refactors y contexto largo; vacío = automático.</td>
 </tr>
 </tbody>
 </table></div>
@@ -347,7 +416,7 @@
 <a class="next" href="../problemas/"><span>Siguiente</span>Problemas y preguntas</a>
 </nav>
 </article>
-<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#comandos">Comandos</a></li><li class="l2"><a href="#comandos-del-chat">Comandos del chat</a></li><li class="l2"><a href="#ajustes">Ajustes</a></li><li class="l3"><a href="#proveedor-y-modelo">Proveedor y modelo</a></li><li class="l3"><a href="#proyecto-y-herramientas">Proyecto y herramientas</a></li><li class="l3"><a href="#motor-local">Motor local</a></li><li class="l3"><a href="#un-ajuste-de-vs-code-que-conviene-conocer">Un ajuste de VS Code que conviene conocer</a></li><li class="l2"><a href="#archivos-que-escribe-alpaquitay">Archivos que escribe Alpaquitay</a></li></ul></nav>
+<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#comandos">Comandos</a></li><li class="l2"><a href="#comandos-del-chat">Comandos del chat</a></li><li class="l2"><a href="#ajustes">Ajustes</a></li><li class="l3"><a href="#proveedor-y-modelo">Proveedor y modelo</a></li><li class="l3"><a href="#enrutado-de-tareas">Enrutado de tareas</a></li><li class="l3"><a href="#proyecto-y-herramientas">Proyecto y herramientas</a></li><li class="l3"><a href="#motor-local">Motor local</a></li><li class="l3"><a href="#un-ajuste-de-vs-code-que-conviene-conocer">Un ajuste de VS Code que conviene conocer</a></li><li class="l2"><a href="#archivos-que-escribe-alpaquitay">Archivos que escribe Alpaquitay</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>

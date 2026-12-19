@@ -36,11 +36,17 @@ Change them in VS Code's settings UI, in `settings.json` or, for the provider on
 
 | Setting | Default | Description |
 |---|---|---|
-| `alpaquitay-ai.preferredProvider` | `auto` | `auto`, `ollama`, `lmstudio`, `local-wasm`, `anthropic` or `openai`. `auto` tries the local ones first. |
+| `alpaquitay-ai.preferredProvider` | `auto` | `auto`, `anthropic`, `openai`, `qwen`, `gemini`, `kimi`, `zhipu`, `openrouter`, `github-models`, `workers-ai`, `ollama`, `lmstudio` or `local-wasm`. `auto` tries the local ones first. |
 | `alpaquitay-ai.anthropic.model` | `claude-opus-5-5` | Anthropic model ID. |
 | `alpaquitay-ai.anthropic.baseUrl` | `https://api.anthropic.com/v1` | For proxies or compatible APIs. |
 | `alpaquitay-ai.openai.model` | `gpt-6.1-sol` | OpenAI model ID. |
 | `alpaquitay-ai.openai.baseUrl` | `https://api.openai.com/v1` | For Azure OpenAI or proxies. |
+| `alpaquitay-ai.openai.reasoningEffort` | empty | Reasoning effort for OpenAI reasoning models: `low`, `medium`, `high`, `xhigh` or `max`. Empty uses the provider default. |
+| `alpaquitay-ai.qwen.model` / `alpaquitay-ai.qwen.baseUrl` | `qwen3.8-flash` / `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | Qwen provider (Alibaba Cloud, OpenAI-compatible mode). |
+| `alpaquitay-ai.gemini.model` / `alpaquitay-ai.gemini.baseUrl` | `gemini-4-carbon` / `https://generativelanguage.googleapis.com/v1beta` | Gemini provider (Google). |
+| `alpaquitay-ai.kimi.model` / `alpaquitay-ai.kimi.baseUrl` | `kimi-k3.1-pro` / `https://api.moonshot.ai/v1` | Kimi provider (Moonshot AI). |
+| `alpaquitay-ai.zhipu.model` / `alpaquitay-ai.zhipu.baseUrl` | `glm-5.4` / `https://api.z.ai/api/paas/v4` | Z.ai GLM provider. |
+| `alpaquitay-ai.openrouter.model` / `alpaquitay-ai.openrouter.baseUrl` | `meta-llama/llama-3.3-70b-instruct:free` / `https://openrouter.ai/api/v1` | OpenRouter provider. |
 | `alpaquitay-ai.ollama.endpoint` | `http://localhost:11434` | Ollama server address. |
 | `alpaquitay-ai.ollama.model` | `codellama` | Ollama model. |
 | `alpaquitay-ai.lmstudio.endpoint` | `http://localhost:1234` | LM Studio server address. |
@@ -49,6 +55,18 @@ Change them in VS Code's settings UI, in `settings.json` or, for the provider on
 | `alpaquitay-ai.requestTimeout` | `120000` | Maximum time per request, in milliseconds. |
 | `alpaquitay-ai.systemPrompt` | empty | Global instructions for every request. |
 | `alpaquitay-ai.orgContext` | empty | Your organisation's name or context. |
+
+### Task routing
+
+With `alpaquitay-ai.routing.enabled` the harness picks a model per task instead of a single provider.
+
+| Setting | Default | Description |
+|---|---|---|
+| `alpaquitay-ai.routing.enabled` | `false` | Smart per-task routing: picks the model by profile (explore/code/architect). |
+| `alpaquitay-ai.routing.fallback` | `retry` | Policy for transient provider errors: `off`, `retry` or `retry-switch`. |
+| `alpaquitay-ai.routing.exploreModel` | empty | Pin the model for exploration and reading (`provider:model` or model ID); empty = automatic. |
+| `alpaquitay-ai.routing.codeModel` | empty | Pin the model for editing, tests and tool calling; empty = automatic. |
+| `alpaquitay-ai.routing.architectModel` | empty | Pin the model for design, refactors and long context; empty = automatic. |
 
 ### Project and tools
 

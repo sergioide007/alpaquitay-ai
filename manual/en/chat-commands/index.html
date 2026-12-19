@@ -32,6 +32,7 @@
   <button class="icon-btn" id="themeBtn" aria-label="Switch between light and dark theme"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 7 7 5.5 5.5 0 0 1-7-7Z"/></svg></button>
   <a class="icon-btn" href="https://github.com/sergioide007/alpaquitay-ai" aria-label="Source code on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true" class="fill"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
   <a class="cta" href="https://marketplace.visualstudio.com/items?itemName=alpaquitay-ai.alpaquitay-ai">Install</a>
+  <a class="cta" href="https://open-vsx.org/extension/alpaquitay-ai/alpaquitay-ai">Open VSX</a>
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Manual contents">
@@ -204,13 +205,14 @@
 <p>Compares a PR branch against its base <strong>locally</strong>, without applying anything or switching branches:</p>
 <div class="code" data-lang="Text"><pre><code class="language-text">verificar PR origin/feature/widget contra main
 </code></pre></div>
-<p>The report shows the touched files, added and removed lines, a bounded diff and the blockers found (protected paths, secrets, paths outside the repository). Above the diff it adds the context of the change:</p>
+<p>The review opens in the <strong>Changes</strong> tab: a verdict (<em>pass</em>, <em>warn</em> or <em>block</em>), added and removed lines, blockers and warnings, touched files with colored diffs and a filter to search by path. Above the diff it adds the context of the change:</p>
 <ul>
-<li><strong>Traceability</strong>: <code>spec.md</code> tasks cited as <code>#SPEC-007</code> or <code>[SPEC: 007]</code> in commits, or <code>SPEC-007</code> in the branch name, plus related ADRs.</li>
+<li><strong>Traceability</strong>: <code>spec.md</code> tasks cited as <code>#SPEC-007</code> or <code>[SPEC: 007]</code> in commits, or <code>SPEC-007</code> in the branch name, plus related ADRs. If nothing links to <code>spec.md</code>, the PR is flagged as an <strong>orphan</strong>: a warning, not a blocker.</li>
 <li><strong>Dependency direction</strong>: <code>domain/</code>, <code>application/</code>, <code>infrastructure/</code> and <code>presentation/</code> folders block; convention names such as <code>services/</code> or <code>controllers/</code> only warn.</li>
 <li><strong>Blast radius</strong>: symbols that changed and the files importing them.</li>
+<li><strong>AI review</strong>: if a provider is configured, it receives a briefing (spec, ADRs and signatures) and its architecture analysis appears in the same view.</li>
 </ul>
-<p>The gate and blast radius are heuristics and do not replace human review. If an AI provider is configured, it also receives a briefing (spec, ADRs and signatures) for an architecture review; cloud providers go through the privacy boundary. It is a fast preliminary review: it does not run the PR's build or tests. The same flow is available as the <strong>Alpaquitay AI: Verify Pull Request</strong> command in the palette and the quick menu.</p>
+<p>The gate and blast radius are heuristics and do not replace human review. It is a fast preliminary review: it does not run the PR's build or tests. The same flow is available as the <strong>Alpaquitay AI: Verify Pull Request</strong> command in the palette and the quick menu.</p>
 <h2 id="promover">promover</h2>
 <p>Takes the latest idea in the inbox (<code>.alpaquitay/ideas.json</code>) and adds it to <code>spec.md</code> as an epic with tasks. Since it writes <code>spec.md</code>, it first checks the folder and saves a checkpoint.</p>
 <h2 id="si">si</h2>

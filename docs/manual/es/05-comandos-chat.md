@@ -101,13 +101,14 @@ Compara una rama de PR con su base **en local**, sin aplicar nada ni cambiar de 
 verificar PR origin/feature/widget contra main
 ```
 
-El reporte muestra los archivos tocados, las líneas añadidas y eliminadas, un diff acotado y los bloqueos encontrados (rutas protegidas, secretos, rutas fuera del repositorio). Antes del diff añade el contexto del cambio:
+La revisión se abre en la pestaña **Changes**: veredicto (*pass*, *warn* o *block*), líneas añadidas y eliminadas, bloqueos y avisos, archivos tocados con su diff coloreado y filtro para buscar por ruta. Encima del diff añade el contexto del cambio:
 
-- **Trazabilidad**: tareas de `spec.md` citadas como `#SPEC-007` o `[SPEC: 007]` en commits, o `SPEC-007` en el nombre de la rama, y los ADR relacionados.
+- **Trazabilidad**: tareas de `spec.md` citadas como `#SPEC-007` o `[SPEC: 007]` en commits, o `SPEC-007` en el nombre de la rama, y los ADR relacionados. Si nada enlaza con `spec.md`, el PR se marca como **huérfano**: es un aviso, no un bloqueo.
 - **Dirección de dependencias**: las carpetas `domain/`, `application/`, `infrastructure/` y `presentation/` bloquean; nombres de convención como `services/` o `controllers/` solo avisan.
 - **Radio de impacto**: símbolos que cambiaron y archivos que los importan.
+- **Revisión de IA**: si hay un proveedor configurado, recibe un resumen (spec, ADR y firmas) y su análisis de arquitectura aparece en la misma vista.
 
-El gate y el radio de impacto son heurísticos: no sustituyen a la revisión humana. Si hay un proveedor de IA configurado, se le envía además un resumen (spec, ADR y firmas) para una revisión de arquitectura; con proveedores en la nube pasa por la frontera de privacidad. Es una revisión rápida previa: no ejecuta build ni tests del PR. El mismo flujo está disponible como comando **Alpaquitay AI: Verify Pull Request** en la paleta y en el menú rápido.
+El gate y el radio de impacto son heurísticos: no sustituyen a la revisión humana. Es una revisión rápida previa: no ejecuta build ni tests del PR. El mismo flujo está disponible como comando **Alpaquitay AI: Verify Pull Request** en la paleta y en el menú rápido.
 
 ## promover
 

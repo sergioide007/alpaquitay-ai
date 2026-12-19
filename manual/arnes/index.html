@@ -32,6 +32,7 @@
   <button class="icon-btn" id="themeBtn" aria-label="Cambiar entre tema claro y oscuro"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 7 7 5.5 5.5 0 0 1-7-7Z"/></svg></button>
   <a class="icon-btn" href="https://github.com/sergioide007/alpaquitay-ai" aria-label="Código fuente en GitHub"><svg viewBox="0 0 16 16" aria-hidden="true" class="fill"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
   <a class="cta" href="https://marketplace.visualstudio.com/items?itemName=alpaquitay-ai.alpaquitay-ai">Instalar</a>
+  <a class="cta" href="https://open-vsx.org/extension/alpaquitay-ai/alpaquitay-ai">Open VSX</a>
 </header>
 <div class="layout">
 <aside class="sidebar" id="sidebar" aria-label="Índice del manual">
@@ -72,6 +73,7 @@
 <li><strong>Proteger y verificar.</strong> Política de escritura, revisión automática, <em>checkpoint</em> en Git y, después de aplicar, los comandos reales de build y test.</li>
 <li><strong>Dejar evidencia.</strong> Decisiones, deuda y economía quedan en <code>.alpaquitay/</code>.</li>
 </ol>
+<p>Al leer código, el agente trabaja por niveles para gastar menos contexto: primero obtiene el <strong>esquema</strong> del archivo (imports, clases, funciones y métodos con sus rangos, sin cuerpos) y solo abre el símbolo o rango que necesita. Si se le pide una lectura directa de un archivo de código grande (más de 250 líneas) sin más detalle, recibe el esquema y las instrucciones para pedir el resto; <code>spec.md</code>, JSON, YAML y el resto de archivos de texto se leen completos siempre.</p>
 <h2 id="los-tres-carriles">Los tres carriles</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -226,7 +228,7 @@
 </tbody>
 </table></div>
 <h2 id="que-protege-una-escritura">Qué protege una escritura</h2>
-<p>Puedes revisar la actividad y los diffs en <strong>Changes</strong>. Sus botones <strong>Apply &amp; run gates</strong> y <strong>Discard all</strong> actúan sobre todos los diffs pendientes; aplicar inicia el mismo flujo protegido que el comando <code>si aplicar</code>, y descartar equivale a <code>no</code>.</p>
+<p>Puedes revisar la actividad y los diffs en <strong>Changes</strong>. Sus botones <strong>Apply &amp; run gates</strong> y <strong>Discard all</strong> actúan sobre todos los diffs pendientes; aplicar inicia el mismo flujo protegido que el comando <code>si aplicar</code>, y descartar equivale a <code>no</code>. La misma pestaña muestra la <strong>revisión de PR</strong> cuando ejecutas <code>verificar PR</code>: veredicto, estadísticas, bloqueos, avisos, trazabilidad a <code>spec.md</code>, ADR, símbolos cambiados, la revisión de IA y los diffs coloreados por archivo.</p>
 <p>Cuando respondes <code>si aplicar</code> (o pulsas <strong>Apply &amp; run gates</strong>), para <strong>cada archivo</strong> pendiente:</p>
 <ol>
 <li><strong>Política de escritura.</strong> Se deniegan siempre los archivos que <em>son</em> secretos: <code>.env</code>, <code>*.pem</code>, <code>*.key</code>, <code>id_rsa</code>, <code>id_ed25519</code>, carpetas <code>secrets/</code>, archivos de credenciales o de <em>tokens</em>. Escribir <code>spec.md</code> exige confirmación y copia de seguridad.</li>

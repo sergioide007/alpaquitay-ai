@@ -18,6 +18,8 @@ Un asistente de IA normal recibe tu texto y responde. Alpaquitay pone delante un
 4. **Proteger y verificar.** Política de escritura, revisión automática, *checkpoint* en Git y, después de aplicar, los comandos reales de build y test.
 5. **Dejar evidencia.** Decisiones, deuda y economía quedan en `.alpaquitay/`.
 
+Al leer código, el agente trabaja por niveles para gastar menos contexto: primero obtiene el **esquema** del archivo (imports, clases, funciones y métodos con sus rangos, sin cuerpos) y solo abre el símbolo o rango que necesita. Si se le pide una lectura directa de un archivo de código grande (más de 250 líneas) sin más detalle, recibe el esquema y las instrucciones para pedir el resto; `spec.md`, JSON, YAML y el resto de archivos de texto se leen completos siempre.
+
 ## Los tres carriles
 
 | Carril | Cuándo | Qué hace | Coste |
@@ -68,7 +70,7 @@ El arnés también sitúa cada petición en una fase del ciclo de vida. Una fase
 
 ## Qué protege una escritura
 
-Puedes revisar la actividad y los diffs en **Changes**. Sus botones **Apply & run gates** y **Discard all** actúan sobre todos los diffs pendientes; aplicar inicia el mismo flujo protegido que el comando `si aplicar`, y descartar equivale a `no`.
+Puedes revisar la actividad y los diffs en **Changes**. Sus botones **Apply & run gates** y **Discard all** actúan sobre todos los diffs pendientes; aplicar inicia el mismo flujo protegido que el comando `si aplicar`, y descartar equivale a `no`. La misma pestaña muestra la **revisión de PR** cuando ejecutas `verificar PR`: veredicto, estadísticas, bloqueos, avisos, trazabilidad a `spec.md`, ADR, símbolos cambiados, la revisión de IA y los diffs coloreados por archivo.
 
 Cuando respondes `si aplicar` (o pulsas **Apply & run gates**), para **cada archivo** pendiente:
 

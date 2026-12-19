@@ -36,11 +36,17 @@ Se cambian en la interfaz de ajustes de VS Code, en `settings.json` o, los del p
 
 | Ajuste | Por defecto | Descripción |
 |---|---|---|
-| `alpaquitay-ai.preferredProvider` | `auto` | `auto`, `ollama`, `lmstudio`, `local-wasm`, `anthropic` u `openai`. `auto` prueba primero los locales. |
+| `alpaquitay-ai.preferredProvider` | `auto` | `auto`, `anthropic`, `openai`, `qwen`, `gemini`, `kimi`, `zhipu`, `openrouter`, `github-models`, `workers-ai`, `ollama`, `lmstudio` o `local-wasm`. `auto` prueba primero los locales. |
 | `alpaquitay-ai.anthropic.model` | `claude-opus-5-5` | Identificador del modelo de Anthropic. |
 | `alpaquitay-ai.anthropic.baseUrl` | `https://api.anthropic.com/v1` | Para proxies o APIs compatibles. |
 | `alpaquitay-ai.openai.model` | `gpt-6.1-sol` | Identificador del modelo de OpenAI. |
 | `alpaquitay-ai.openai.baseUrl` | `https://api.openai.com/v1` | Para Azure OpenAI o proxies. |
+| `alpaquitay-ai.openai.reasoningEffort` | vacío | Esfuerzo de razonamiento para modelos de OpenAI con razonamiento: `low`, `medium`, `high`, `xhigh` o `max`. Vacío usa el valor del proveedor. |
+| `alpaquitay-ai.qwen.model` / `alpaquitay-ai.qwen.baseUrl` | `qwen3.8-flash` / `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | Proveedor Qwen (Alibaba Cloud, modo compatible con OpenAI). |
+| `alpaquitay-ai.gemini.model` / `alpaquitay-ai.gemini.baseUrl` | `gemini-4-carbon` / `https://generativelanguage.googleapis.com/v1beta` | Proveedor Gemini (Google). |
+| `alpaquitay-ai.kimi.model` / `alpaquitay-ai.kimi.baseUrl` | `kimi-k3.1-pro` / `https://api.moonshot.ai/v1` | Proveedor Kimi (Moonshot AI). |
+| `alpaquitay-ai.zhipu.model` / `alpaquitay-ai.zhipu.baseUrl` | `glm-5.4` / `https://api.z.ai/api/paas/v4` | Proveedor Z.ai GLM. |
+| `alpaquitay-ai.openrouter.model` / `alpaquitay-ai.openrouter.baseUrl` | `meta-llama/llama-3.3-70b-instruct:free` / `https://openrouter.ai/api/v1` | Proveedor OpenRouter. |
 | `alpaquitay-ai.ollama.endpoint` | `http://localhost:11434` | Dirección del servidor Ollama. |
 | `alpaquitay-ai.ollama.model` | `codellama` | Modelo de Ollama. |
 | `alpaquitay-ai.lmstudio.endpoint` | `http://localhost:1234` | Dirección del servidor LM Studio. |
@@ -49,6 +55,18 @@ Se cambian en la interfaz de ajustes de VS Code, en `settings.json` o, los del p
 | `alpaquitay-ai.requestTimeout` | `120000` | Tiempo máximo por petición, en milisegundos. |
 | `alpaquitay-ai.systemPrompt` | vacío | Instrucciones globales para todas las peticiones. |
 | `alpaquitay-ai.orgContext` | vacío | Nombre o contexto de tu organización. |
+
+### Enrutado de tareas
+
+Con `alpaquitay-ai.routing.enabled` el arnés elige modelo según la tarea en lugar de un único proveedor.
+
+| Ajuste | Por defecto | Descripción |
+|---|---|---|
+| `alpaquitay-ai.routing.enabled` | `false` | Enrutado inteligente por tarea: elige el modelo según el perfil (explore/code/architect). |
+| `alpaquitay-ai.routing.fallback` | `retry` | Política ante errores transitorios de proveedores: `off`, `retry` o `retry-switch`. |
+| `alpaquitay-ai.routing.exploreModel` | vacío | Fija el modelo para exploración y lectura (`provider:model` o id de modelo); vacío = automático. |
+| `alpaquitay-ai.routing.codeModel` | vacío | Fija el modelo para edición, tests y *tool calling*; vacío = automático. |
+| `alpaquitay-ai.routing.architectModel` | vacío | Fija el modelo para diseño, refactors y contexto largo; vacío = automático. |
 
 ### Proyecto y herramientas
 
