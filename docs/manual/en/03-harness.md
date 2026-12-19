@@ -18,6 +18,8 @@ A plain AI assistant takes your text and answers. Alpaquitay puts a **harness** 
 4. **Guard and verify.** Write policy, automatic review, a Git checkpoint and, after applying, the real build and test commands.
 5. **Keep evidence.** Decisions, debt and economy are stored in `.alpaquitay/`.
 
+When reading code, the agent works in layers to spend less context: it first gets the file **outline** (imports, classes, functions and methods with their ranges, no bodies) and only opens the symbol or range it needs. If asked to read a large code file (over 250 lines) directly without more detail, it receives the outline plus instructions to request the rest; `spec.md`, JSON, YAML and other text files are always read in full.
+
 ## The three lanes
 
 | Lane | When | What it does | Cost |
@@ -68,7 +70,7 @@ The harness also places each request in a lifecycle phase. A phase only moves on
 
 ## What guards a write
 
-Review agent activity and diffs in **Changes**. Its **Apply & run gates** and **Discard all** buttons act on every pending diff; applying starts the same guarded flow as `si aplicar`, and discarding is equivalent to `no`.
+Review agent activity and diffs in **Changes**. Its **Apply & run gates** and **Discard all** buttons act on every pending diff; applying starts the same guarded flow as `si aplicar`, and discarding is equivalent to `no`. The same tab shows the **PR review** when you run `verificar PR`: verdict, stats, blockers, warnings, `spec.md` traceability, ADRs, changed symbols, the AI review and per-file colored diffs.
 
 When you reply `si aplicar` (or click **Apply & run gates**), for **each pending file**:
 

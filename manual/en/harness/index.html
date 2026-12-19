@@ -73,6 +73,7 @@
 <li><strong>Guard and verify.</strong> Write policy, automatic review, a Git checkpoint and, after applying, the real build and test commands.</li>
 <li><strong>Keep evidence.</strong> Decisions, debt and economy are stored in <code>.alpaquitay/</code>.</li>
 </ol>
+<p>When reading code, the agent works in layers to spend less context: it first gets the file <strong>outline</strong> (imports, classes, functions and methods with their ranges, no bodies) and only opens the symbol or range it needs. If asked to read a large code file (over 250 lines) directly without more detail, it receives the outline plus instructions to request the rest; <code>spec.md</code>, JSON, YAML and other text files are always read in full.</p>
 <h2 id="the-three-lanes">The three lanes</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -227,7 +228,7 @@
 </tbody>
 </table></div>
 <h2 id="what-guards-a-write">What guards a write</h2>
-<p>Review agent activity and diffs in <strong>Changes</strong>. Its <strong>Apply &amp; run gates</strong> and <strong>Discard all</strong> buttons act on every pending diff; applying starts the same guarded flow as <code>si aplicar</code>, and discarding is equivalent to <code>no</code>.</p>
+<p>Review agent activity and diffs in <strong>Changes</strong>. Its <strong>Apply &amp; run gates</strong> and <strong>Discard all</strong> buttons act on every pending diff; applying starts the same guarded flow as <code>si aplicar</code>, and discarding is equivalent to <code>no</code>. The same tab shows the <strong>PR review</strong> when you run <code>verificar PR</code>: verdict, stats, blockers, warnings, <code>spec.md</code> traceability, ADRs, changed symbols, the AI review and per-file colored diffs.</p>
 <p>When you reply <code>si aplicar</code> (or click <strong>Apply &amp; run gates</strong>), for <strong>each pending file</strong>:</p>
 <ol>
 <li><strong>Write policy.</strong> Files that <em>are</em> secrets are always denied: <code>.env</code>, <code>*.pem</code>, <code>*.key</code>, <code>id_rsa</code>, <code>id_ed25519</code>, <code>secrets/</code> folders, credential or token files. Writing <code>spec.md</code> needs confirmation and a backup.</li>

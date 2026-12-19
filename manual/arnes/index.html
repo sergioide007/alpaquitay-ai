@@ -73,6 +73,7 @@
 <li><strong>Proteger y verificar.</strong> Política de escritura, revisión automática, <em>checkpoint</em> en Git y, después de aplicar, los comandos reales de build y test.</li>
 <li><strong>Dejar evidencia.</strong> Decisiones, deuda y economía quedan en <code>.alpaquitay/</code>.</li>
 </ol>
+<p>Al leer código, el agente trabaja por niveles para gastar menos contexto: primero obtiene el <strong>esquema</strong> del archivo (imports, clases, funciones y métodos con sus rangos, sin cuerpos) y solo abre el símbolo o rango que necesita. Si se le pide una lectura directa de un archivo de código grande (más de 250 líneas) sin más detalle, recibe el esquema y las instrucciones para pedir el resto; <code>spec.md</code>, JSON, YAML y el resto de archivos de texto se leen completos siempre.</p>
 <h2 id="los-tres-carriles">Los tres carriles</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -227,7 +228,7 @@
 </tbody>
 </table></div>
 <h2 id="que-protege-una-escritura">Qué protege una escritura</h2>
-<p>Puedes revisar la actividad y los diffs en <strong>Changes</strong>. Sus botones <strong>Apply &amp; run gates</strong> y <strong>Discard all</strong> actúan sobre todos los diffs pendientes; aplicar inicia el mismo flujo protegido que el comando <code>si aplicar</code>, y descartar equivale a <code>no</code>.</p>
+<p>Puedes revisar la actividad y los diffs en <strong>Changes</strong>. Sus botones <strong>Apply &amp; run gates</strong> y <strong>Discard all</strong> actúan sobre todos los diffs pendientes; aplicar inicia el mismo flujo protegido que el comando <code>si aplicar</code>, y descartar equivale a <code>no</code>. La misma pestaña muestra la <strong>revisión de PR</strong> cuando ejecutas <code>verificar PR</code>: veredicto, estadísticas, bloqueos, avisos, trazabilidad a <code>spec.md</code>, ADR, símbolos cambiados, la revisión de IA y los diffs coloreados por archivo.</p>
 <p>Cuando respondes <code>si aplicar</code> (o pulsas <strong>Apply &amp; run gates</strong>), para <strong>cada archivo</strong> pendiente:</p>
 <ol>
 <li><strong>Política de escritura.</strong> Se deniegan siempre los archivos que <em>son</em> secretos: <code>.env</code>, <code>*.pem</code>, <code>*.key</code>, <code>id_rsa</code>, <code>id_ed25519</code>, carpetas <code>secrets/</code>, archivos de credenciales o de <em>tokens</em>. Escribir <code>spec.md</code> exige confirmación y copia de seguridad.</li>

@@ -205,13 +205,14 @@
 <p>Compares a PR branch against its base <strong>locally</strong>, without applying anything or switching branches:</p>
 <div class="code" data-lang="Text"><pre><code class="language-text">verificar PR origin/feature/widget contra main
 </code></pre></div>
-<p>The report shows the touched files, added and removed lines, a bounded diff and the blockers found (protected paths, secrets, paths outside the repository). Above the diff it adds the context of the change:</p>
+<p>The review opens in the <strong>Changes</strong> tab: a verdict (<em>pass</em>, <em>warn</em> or <em>block</em>), added and removed lines, blockers and warnings, touched files with colored diffs and a filter to search by path. Above the diff it adds the context of the change:</p>
 <ul>
-<li><strong>Traceability</strong>: <code>spec.md</code> tasks cited as <code>#SPEC-007</code> or <code>[SPEC: 007]</code> in commits, or <code>SPEC-007</code> in the branch name, plus related ADRs.</li>
+<li><strong>Traceability</strong>: <code>spec.md</code> tasks cited as <code>#SPEC-007</code> or <code>[SPEC: 007]</code> in commits, or <code>SPEC-007</code> in the branch name, plus related ADRs. If nothing links to <code>spec.md</code>, the PR is flagged as an <strong>orphan</strong>: a warning, not a blocker.</li>
 <li><strong>Dependency direction</strong>: <code>domain/</code>, <code>application/</code>, <code>infrastructure/</code> and <code>presentation/</code> folders block; convention names such as <code>services/</code> or <code>controllers/</code> only warn.</li>
 <li><strong>Blast radius</strong>: symbols that changed and the files importing them.</li>
+<li><strong>AI review</strong>: if a provider is configured, it receives a briefing (spec, ADRs and signatures) and its architecture analysis appears in the same view.</li>
 </ul>
-<p>The gate and blast radius are heuristics and do not replace human review. If an AI provider is configured, it also receives a briefing (spec, ADRs and signatures) for an architecture review; cloud providers go through the privacy boundary. It is a fast preliminary review: it does not run the PR's build or tests. The same flow is available as the <strong>Alpaquitay AI: Verify Pull Request</strong> command in the palette and the quick menu.</p>
+<p>The gate and blast radius are heuristics and do not replace human review. It is a fast preliminary review: it does not run the PR's build or tests. The same flow is available as the <strong>Alpaquitay AI: Verify Pull Request</strong> command in the palette and the quick menu.</p>
 <h2 id="promover">promover</h2>
 <p>Takes the latest idea in the inbox (<code>.alpaquitay/ideas.json</code>) and adds it to <code>spec.md</code> as an epic with tasks. Since it writes <code>spec.md</code>, it first checks the folder and saves a checkpoint.</p>
 <h2 id="si">si</h2>
