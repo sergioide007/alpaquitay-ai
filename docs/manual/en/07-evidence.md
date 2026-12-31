@@ -14,7 +14,7 @@ The **Evidence** tab is the delivery control panel: one screen with what the har
 
 | Card | What it shows |
 |---|---|
-| **Repository signal** | The approximate DORA level computed from Git (*High*, *Medium*, *Low* or no data). |
+| **Repository signal** | The indicative DORA/SPACE/DevEx level: every metric is labelled measured, proxy or **N/D** depending on whether it has a real source. |
 | **Agentic debt** | Current debt out of 100. |
 | **Review queue** | How many files have a diff waiting for your decision. |
 | **Session economy** | Local operations versus model calls. |
@@ -36,7 +36,7 @@ When the queue is empty you will see *"No pending changes. The harness writes on
 
 ## Traceable Git history
 
-The repository's latest commits, with a mark on those that link a task (`#SPEC-001` or `[SPEC: 001]`). The note next to it is deliberate: the DORA figures are **repository-derived proxies**; connect your real deployment and incident events before treating them as operational measurements.
+The repository's latest commits, with a mark on those that link a task (`#SPEC-001` or `[SPEC: 001]`). The note next to it is deliberate: the DORA figures are computed from Git and, when authenticated, `gh`; each one declares whether it is **measured**, a **proxy** or **N/D** (no source). What Git cannot observe —real deployments and incidents— connects to your incident tooling; SPACE and DevEx are recorded with the `pulso` command.
 
 ## Debt ceiling
 

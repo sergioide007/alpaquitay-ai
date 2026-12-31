@@ -76,7 +76,7 @@
 <tbody>
 <tr>
 <td><strong>Repository signal</strong></td>
-<td>The approximate DORA level computed from Git (<em>High</em>, <em>Medium</em>, <em>Low</em> or no data).</td>
+<td>The indicative DORA/SPACE/DevEx level: every metric is labelled measured, proxy or <strong>N/D</strong> depending on whether it has a real source.</td>
 </tr>
 <tr>
 <td><strong>Agentic debt</strong></td>
@@ -103,7 +103,7 @@
 </ul>
 <p>When the queue is empty you will see <em>&quot;No pending changes. The harness writes only after review.&quot;</em></p>
 <h2 id="traceable-git-history">Traceable Git history</h2>
-<p>The repository's latest commits, with a mark on those that link a task (<code>#SPEC-001</code> or <code>[SPEC: 001]</code>). The note next to it is deliberate: the DORA figures are <strong>repository-derived proxies</strong>; connect your real deployment and incident events before treating them as operational measurements.</p>
+<p>The repository's latest commits, with a mark on those that link a task (<code>#SPEC-001</code> or <code>[SPEC: 001]</code>). The note next to it is deliberate: the DORA figures are computed from Git and, when authenticated, <code>gh</code>; each one declares whether it is <strong>measured</strong>, a <strong>proxy</strong> or <strong>N/D</strong> (no source). What Git cannot observe —real deployments and incidents— connects to your incident tooling; SPACE and DevEx are recorded with the <code>pulso</code> command.</p>
 <h2 id="debt-ceiling">Debt ceiling</h2>
 <p>Score, state (<em>healthy</em>, high or ceiling broken) and the latest events that moved it. At 100 the Build lane is blocked. It is paid down with <code>onboard</code>, applied diffs and verified <em>Done</em> tasks.</p>
 <h2 id="specialist-routing">Specialist routing</h2>

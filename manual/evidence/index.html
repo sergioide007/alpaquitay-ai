@@ -76,7 +76,7 @@
 <tbody>
 <tr>
 <td><strong>Repository signal</strong></td>
-<td>El nivel DORA aproximado calculado desde Git (<em>High</em>, <em>Medium</em>, <em>Low</em> o <em>sin datos</em>).</td>
+<td>El nivel DORA/SPACE/DevEx referencial: cada métrica va etiquetada como medida, proxy o <strong>N/D</strong> según tenga fuente real.</td>
 </tr>
 <tr>
 <td><strong>Agentic debt</strong></td>
@@ -103,7 +103,7 @@
 </ul>
 <p>Si la cola está vacía verás <em>«No pending changes. The harness writes only after review.»</em></p>
 <h2 id="historial-git-trazable">Historial Git trazable</h2>
-<p>Los últimos commits del repositorio, con una marca en los que enlazan una tarea (<code>#SPEC-001</code> o <code>[SPEC: 001]</code>). El aviso que lo acompaña es intencionado: las cifras DORA son <strong>aproximaciones derivadas del repositorio</strong>; conecta tus eventos reales de despliegue e incidentes antes de tratarlas como mediciones operativas.</p>
+<p>Los últimos commits del repositorio, con una marca en los que enlazan una tarea (<code>#SPEC-001</code> o <code>[SPEC: 001]</code>). El aviso que lo acompaña es intencionado: las cifras DORA se calculan desde Git y, si está autenticado, <code>gh</code>; cada una declara si es <strong>medida</strong>, <strong>proxy</strong> o <strong>N/D</strong> (sin fuente). Las que Git no puede observar —despliegues reales e incidentes— se conectan con tu tooling de incidentes; SPACE y DevEx se registran con el comando <code>pulso</code>.</p>
 <h2 id="techo-de-deuda">Techo de deuda</h2>
 <p>Puntuación, estado (<em>healthy</em>, alta o techo roto) y los últimos eventos que la movieron. Al llegar a 100 se bloquea el carril Build. Se paga con <code>onboard</code>, aplicando diffs y con tareas <em>Done</em> verificadas.</p>
 <h2 id="rutas-de-especialistas">Rutas de especialistas</h2>

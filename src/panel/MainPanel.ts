@@ -17,7 +17,7 @@ import {
   isPlatformContractVerified, loadOrBuild, readPlatformContract, dodFor,
   PlatformContract,
 } from '../core/platform/PlatformContract';
-import { doraFrom, doraMarkdown } from '../core/platform/Dora';
+import { computeDoraReport, doraMarkdown, pulseStatusMarkdown, readPulse, savePulse } from '../core/platform/Dora';
 import { classifyFailure, postmortemMarkdown } from '../core/platform/Postmortem';
 import { dodGateForDone, dodGateMarkdown } from '../core/sdlc/DefinitionOfDone';
 import { QualityEvidence, QualityCheck, parseQualityEvidence, zeroTestsRan } from '../core/sdlc/QualityEvidence';
@@ -530,8 +530,8 @@ export class MainPanel {
 
   private async _sendHarnessStatus(): Promise<void> {
     await this._memoryReady;
-    const [gitLog, spec] = await Promise.all([
-      this.git.getLog(40).catch(() => ({ available: false, commits: [] })),
+    const [dora, spec] = await Promise.all([
+      computeDoraReport(this.workspaceRoot).catch(() => null),
       this.specManager.load().catch(() => ({ exists: false, markdown: '', tasks: [] })),
     ]);
 
@@ -570,7 +570,6 @@ export class MainPanel {
 
     const active = this.aiManager.getActive();
     const disclosure = this.aiManager.getLastPrivacyDisclosure();
-    const dora = doraFrom(gitLog.commits);
     const done = spec.tasks.filter(task => task.done).length;
     const telemetry = vscode.workspace.getConfiguration('alpaquitay-ai').get<boolean>('enableTelemetry', false);
 
@@ -684,9 +683,9 @@ export class MainPanel {
     // Experto: `dora` muestra el estado DevOps real del repo (solo git, sin inventos).
     // `postmortem <texto>` clasifica un fallo pegado sin ejecutar nada (triage local).
     if (/^\s*dora\s*$/i.test(text)) {
-      const log = await this.git.getLog(40);
-      const md = doraMarkdown(doraFrom(log.commits));
-      this._post({ type: 'chat-chunk', content: `${md}\n\n_Comando verificado: \`git log\`. Mejora el nivel con commits \`#SPEC-xxx\` y menos hotfix._` });
+      const report = await computeDoraReport(this.workspaceRoot);
+      const md = doraMarkdown(report);
+      this._post({ type: 'chat-chunk', content: `${md}\n\n_Fuentes: git local + gh CLI (si hay auth) + pulso manual. Lo marcado N/D no tiene fuente conectada._` });
       this._post({ type: 'chat-done', model: provider.modelName });
       this._econLocal();
       return;
@@ -697,6 +696,19 @@ export class MainPanel {
         const f = await this.mcpManager.executeTool('filesystem', 'read_file', { path: DEBT_FILE }) as { content: string };
         this._post({ type: 'chat-chunk', content: debtMarkdown({ ...emptyDebt(), ...JSON.parse(f.content) }) });
       } catch { this._post({ type: 'chat-chunk', content: '> Deuda agentica: **0/100** sana\n> `(sin eventos aun — el harness la mide desde ahora)`' }); }
+      this._post({ type: 'chat-done', model: provider.modelName });
+      this._econLocal();
+      return;
+    }
+    // `pulso` muestra o registra el pulso SPACE/DevEx manual (.alpaquitay/pulse.json).
+    const pulsoMatch = text.match(/^\s*pulso(?:\s+([\s\S]+))?\s*$/i);
+    if (pulsoMatch) {
+      try {
+        if (pulsoMatch[1]) { await savePulse(this.workspaceRoot, JSON.parse(pulsoMatch[1])); }
+        this._post({ type: 'chat-chunk', content: pulseStatusMarkdown(await readPulse(this.workspaceRoot)) });
+      } catch (error) {
+        this._post({ type: 'chat-chunk', content: `No pude guardar el pulso: ${error instanceof Error ? error.message : String(error)}` });
+      }
       this._post({ type: 'chat-done', model: provider.modelName });
       this._econLocal();
       return;
@@ -737,7 +749,7 @@ export class MainPanel {
             test: (parsed as { test: string }).test,
           };
         }
-        const r = await onboard(this.mcpManager, this.git, commandOverrides);
+        const r = await onboard(this.mcpManager, this.git, commandOverrides, this.workspaceRoot);
         this._fingerprinter.invalidate();
         this._post({ type: 'chat-chunk', content: r.markdown });
         await this._clearContractBlockers(r.verified);
@@ -1203,7 +1215,7 @@ export class MainPanel {
           }
           thoughtStream.progress(sessionId, 'gate', 'Verificando el contrato de plataforma (onboard)');
           this._post({ type: 'chat-chunk', content: '\n_El contrato de plataforma no está verificado: ejecuto `onboard`…_' });
-          const report = await onboard(this.mcpManager, this.git);
+          const report = await onboard(this.mcpManager, this.git, undefined, this.workspaceRoot);
           this._fingerprinter.invalidate();
           this._post({ type: 'chat-chunk', content: `\n> Contrato: \`${report.testCmd}\` ${report.verified ? 'verificado' : 'sin verificar'}` });
           if (!report.verified) {
@@ -1889,7 +1901,7 @@ export class MainPanel {
     if (contract && isPlatformContractVerified(contract)) { return contract; }
     if (fingerprint.pkgManager === 'unknown') { return contract; }
     try {
-      const report = await onboard(this.mcpManager, this.git);
+      const report = await onboard(this.mcpManager, this.git, undefined, this.workspaceRoot);
       this._fingerprinter.invalidate();
       if (report.verified) { await this._clearContractBlockers(true); }
       const fresh = await this._fingerprinter.fingerprint();
@@ -4386,7 +4398,7 @@ ${DOCS_HTML}
           <div>
             <div class="ev-kicker">Delivery control plane</div>
             <h2>Evidence before autonomy.</h2>
-            <p>Every route, write, and Done transition is bounded by a reviewable gate. Repository metrics are labeled as signals—not invented deployment data.</p>
+            <p>Every route, write, and Done transition is bounded by a reviewable gate. DORA/SPACE/DevEx metrics are labeled measured, proxy or N/D — never invented.</p>
           </div>
           <div class="ev-actions">
             <button class="btn btn-o" data-harness-command="onboard">Run onboarding</button>
@@ -4395,7 +4407,7 @@ ${DOCS_HTML}
         </div>
 
         <div class="metric-grid">
-          <div class="metric-card" style="--metric:#60a5fa"><div class="metric-label">Repository signal</div><div class="metric-value" id="evDoraLevel">—</div><div class="metric-note" id="evDoraNote">Waiting for git history</div></div>
+          <div class="metric-card" style="--metric:#60a5fa"><div class="metric-label">Repository signal</div><div class="metric-value" id="evDoraLevel">—</div><div class="metric-note" id="evDoraNote">Waiting for git history</div><div class="metric-note" id="evDoraMetrics"></div></div>
           <div class="metric-card" style="--metric:var(--signal)"><div class="metric-label">Agentic debt</div><div class="metric-value" id="evDebtScore">0 / 100</div><div class="metric-note" id="evDebtNote">Healthy operating range</div></div>
           <div class="metric-card" style="--metric:var(--warn)"><div class="metric-label">Review queue</div><div class="metric-value" id="evPendingCount">0 files</div><div class="metric-note" id="evPendingNote">No workspace writes pending</div></div>
           <div class="metric-card" style="--metric:#bc8cff"><div class="metric-label">Session economy</div><div class="metric-value" id="evEconomy">0 / 0</div><div class="metric-note">local operations / LLM calls</div></div>
@@ -4930,8 +4942,15 @@ function renderHarness(data) {
   document.getElementById('hsDiffChip')?.classList.toggle('warn', pending.length>0);
   document.getElementById('hsPrivacyChip')?.classList.toggle('safe', privacy.local===true || privacy.telemetry===false);
 
-  setText('evDoraLevel', dora.level || 'No data');
-  setText('evDoraNote', (dora.commits||0)+' commits · '+(dora.specLinked||0)+' linked to #SPEC');
+  setText('evDoraLevel', dora?.level || 'No data');
+  setText('evDoraNote', dora?.signals
+    ? (dora.coverage?.measured ?? 0)+' medidos · '+(dora.coverage?.proxy ?? 0)+' proxies · '+dora.signals.commits+' commits'
+    : 'Waiting for git history');
+  const dm = dora?.dora;
+  const cell = (m) => m ? (m.status==='unavailable' ? 'N/D' : (m.status==='proxy'?'≈ ':'')+m.value) : '—';
+  setText('evDoraMetrics', dm
+    ? 'LT '+cell(dm.leadTime)+' · freq '+cell(dm.deploymentFrequency)+' · CFR '+cell(dm.changeFailureRate)+' · MTTR '+cell(dm.mttr)+' · rework '+cell(dm.reworkRate)
+    : '');
   setText('evDebtScore', score+' / '+ceiling);
   setText('evDebtNote', score>=ceiling?'Build is blocked':debtPct>=70?'Review before new Build':'Healthy operating range');
   setText('evPendingCount', pending.length+' file'+(pending.length===1?'':'s'));

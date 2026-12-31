@@ -69,7 +69,7 @@
 <ol>
 <li>Open the folder and the Hub (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd>).</li>
 <li>Type <code>onboard</code>. You get the stack, the real source folders, the test and build commands and an ADR-001 in <code>.alpaquitay/</code>. <a href="../chat-commands/#onboard">Chat commands</a></li>
-<li>Type <code>dora</code> to see how delivery has gone so far: frequency, share of fixes and traceability. <a href="../chat-commands/#dora">Chat commands</a></li>
+<li>Type <code>dora</code> to see delivery health from real sources: frequency, lead time, change failure and rework rates from Git (as proxies), plus SPACE and DevEx — anything without a source shows <strong>N/D</strong> with the integration it needs. <a href="../chat-commands/#dora">Chat commands</a></li>
 <li>Open <strong>Architecture</strong> and click <strong>↻ Re-infer</strong>: you will see the services, databases and queues the project really uses. <a href="../architecture/">Architecture</a></li>
 <li>Ask in the chat: <em>&quot;explain how a booking request flows through this project&quot;</em>.</li>
 <li>Write a spec with what you are going to change and start with the smallest task. The first <code>si aplicar</code> will show you the whole cycle with a checkpoint.</li>
@@ -135,7 +135,7 @@
 <li>If debt passes 70, stop and pay it down: apply or discard diffs, close tasks with evidence and run <code>onboard</code> again if the stack changed.</li>
 </ol>
 <aside class="callout callout-note"><p class="callout-title">Note</p>
-<p>Alpaquitay's DORA figures come from Git and are labelled as <strong>signals</strong>, not operational metrics. For management decisions, combine them with your real deployment and incident data.</p>
+<p>Alpaquitay's DORA figures come from Git and <code>gh</code> (when authenticated), and each one is labelled <strong>measured</strong>, <strong>proxy</strong> or <strong>N/D</strong>: what the repository cannot know —real deployments, incidents, team perception— is never invented. For measured PR metrics run <code>gh auth login</code>; for SPACE and DevEx record a pulse with <code>pulso</code>.</p>
 </aside>
 
 <div class="doc-foot">

@@ -5,7 +5,7 @@ import { MCPExecutor } from '../interfaces';
 import { WorkspaceFingerprinter } from '../context/WorkspaceFingerprinter';
 import { isPlatformContractVerified, loadOrBuild, savePlatformContract, PlatformContract } from './PlatformContract';
 import { GitIntegration } from '../GitIntegration';
-import { doraFrom } from './Dora';
+import { computeDoraReport } from './Dora';
 export interface OnboardReport {
   stack: string; sources: string[]; entryPoints: string[];
   testCmd: string; verified: boolean;
@@ -21,7 +21,8 @@ function validOverride(command: string): boolean {
 export async function onboard(
   mcp: MCPExecutor,
   git: GitIntegration,
-  commandOverrides?: OnboardCommandOverrides
+  commandOverrides?: OnboardCommandOverrides,
+  workspaceRoot?: string
 ): Promise<OnboardReport> {
   if (commandOverrides && (!validOverride(commandOverrides.build) || !validOverride(commandOverrides.test))) {
     throw new Error('Los comandos build y test deben ser texto de una sola línea (máximo 300 caracteres).');
@@ -52,7 +53,7 @@ export async function onboard(
     ? onboardedContract
     : { ...detectedContract, verified: false, onboardedAt: undefined };
   let doraLevel = 'sin datos';
-  try { doraLevel = doraFrom((await git.getLog(40)).commits).level; } catch { /* sin git */ }
+  try { if (workspaceRoot) { doraLevel = (await computeDoraReport(workspaceRoot)).level; } } catch { /* sin git */ }
   const lines = [
     `# Onboard — ${fp.frameworks[0] ?? 'stack por detectar'}`,
     '',

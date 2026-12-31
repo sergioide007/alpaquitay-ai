@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Comandos del chat · Manual de Alpaquitay AI</title>
-<meta name="description" content="Referencia de los comandos que entiende el chat del arnés de Alpaquitay AI: onboard, dora, deuda, economía, postmortem, diff, si aplicar, no, promover y si.">
+<meta name="description" content="Referencia de los comandos que entiende el chat del arnés de Alpaquitay AI: onboard, dora, pulso, deuda, economía, postmortem, diff, si aplicar, no, promover y si.">
 <link rel="canonical" href="https://alpaquitay-ai.specsolid.com/manual/comandos-chat/">
 <link rel="alternate" hreflang="es" href="https://alpaquitay-ai.specsolid.com/manual/comandos-chat/">
 <link rel="alternate" hreflang="en" href="https://alpaquitay-ai.specsolid.com/manual/en/chat-commands/">
@@ -12,14 +12,14 @@
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://alpaquitay-ai.specsolid.com/manual/comandos-chat/">
 <meta property="og:title" content="Comandos del chat">
-<meta property="og:description" content="Referencia de los comandos que entiende el chat del arnés de Alpaquitay AI: onboard, dora, deuda, economía, postmortem, diff, si aplicar, no, promover y si.">
+<meta property="og:description" content="Referencia de los comandos que entiende el chat del arnés de Alpaquitay AI: onboard, dora, pulso, deuda, economía, postmortem, diff, si aplicar, no, promover y si.">
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#07100d">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
 <link rel="stylesheet" href="../assets/manual.css?v=ae81f6f39c">
 <script>try{var t=localStorage.getItem('alpaquitay-manual-theme');if(t){document.documentElement.setAttribute('data-theme',t);}else if(matchMedia('(prefers-color-scheme: light)').matches){document.documentElement.setAttribute('data-theme','light');}}catch(e){}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Comandos del chat","description":"Referencia de los comandos que entiende el chat del arnés de Alpaquitay AI: onboard, dora, deuda, economía, postmortem, diff, si aplicar, no, promover y si.","inLanguage":"es","url":"https://alpaquitay-ai.specsolid.com/manual/comandos-chat/","isPartOf":{"@type":"WebSite","name":"Alpaquitay AI","url":"https://alpaquitay-ai.specsolid.com/"},"about":{"@type":"SoftwareApplication","name":"Alpaquitay AI","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Visual Studio Code)"},"author":{"@type":"Person","name":"Sergio Perez Ruiz","url":"https://www.specsolid.com/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Comandos del chat","description":"Referencia de los comandos que entiende el chat del arnés de Alpaquitay AI: onboard, dora, pulso, deuda, economía, postmortem, diff, si aplicar, no, promover y si.","inLanguage":"es","url":"https://alpaquitay-ai.specsolid.com/manual/comandos-chat/","isPartOf":{"@type":"WebSite","name":"Alpaquitay AI","url":"https://alpaquitay-ai.specsolid.com/"},"about":{"@type":"SoftwareApplication","name":"Alpaquitay AI","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Visual Studio Code)"},"author":{"@type":"Person","name":"Sergio Perez Ruiz","url":"https://www.specsolid.com/"}}</script>
 </head>
 <body>
 <a class="skip" href="#contenido">Saltar al contenido</a>
@@ -84,7 +84,12 @@
 </tr>
 <tr>
 <td><code>dora</code></td>
-<td>Señales DORA a partir de los últimos 40 commits.</td>
+<td>Reporte DORA + SPACE + DevEx con fuentes reales; lo que no tiene fuente sale <strong>N/D</strong>.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>pulso</code></td>
+<td>Muestra o registra (<code>pulso {json}</code>) el pulso SPACE/DevEx en <code>.alpaquitay/pulse.json</code>.</td>
 <td>No</td>
 </tr>
 <tr>
@@ -148,40 +153,39 @@
 </ul>
 <p>Además <strong>resta 10 puntos de deuda</strong>. Ejecútalo una vez al empezar y de nuevo si cambias de <em>stack</em>.</p>
 <h2 id="dora">dora</h2>
-<p>Calcula <strong>señales</strong> de entrega a partir de <code>git log</code> (los últimos 40 commits), sin telemetría externa:</p>
+<p>Genera un reporte <strong>DORA + SPACE + DevEx</strong> donde cada métrica declara su fuente y su estado: <strong>medida</strong> (📏), <strong>proxy</strong> (≈, derivada de datos reales pero no del evento exacto) o <strong>N/D</strong> (sin fuente conectada, con la razón y lo que haría falta). Nunca inventa números.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
-<th>Señal</th>
-<th>Cómo se calcula</th>
+<th>Capa</th>
+<th>Fuente</th>
+<th>Qué aporta</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Frecuencia</td>
-<td>15 o más commits: «diaria o mejor»; 6 o más: «semanal»; menos: «ocasional».</td>
+<td>Git local</td>
+<td><code>git log</code> con fechas reales, tags y merges a la rama de entrega</td>
+<td>Frecuencia de despliegue (proxy: merges + tags), <em>lead time</em> (proxy: commit → merge), tasa de fallo y retrabajo (commits <em>fix</em>/<em>revert</em> sobre archivos tocados en los 30 días previos)</td>
 </tr>
 <tr>
-<td><em>Lead time</em></td>
-<td>«Trazable por #SPEC» si hay commits enlazados a tareas.</td>
+<td>GitHub CLI</td>
+<td><code>gh</code> autenticado (opcional, sin dependencias)</td>
+<td><em>Lead time</em> de PRs (creado → merge), frecuencia de merges, salud de CI y MTTR vía issues de incidente</td>
 </tr>
 <tr>
-<td>Tasa de fallo</td>
-<td>Porcentaje de commits que son <em>fix</em>, <em>hotfix</em>, <em>revert</em>, <em>rollback</em> o <em>bug</em>.</td>
-</tr>
-<tr>
-<td>Recuperación</td>
-<td>Mediante los <em>checkpoints</em> (<em>stash</em>) del arnés.</td>
-</tr>
-<tr>
-<td>Nivel</td>
-<td><strong>High</strong> si al menos el 60 % de los commits están enlazados y la tasa de fallo es ≤ 15 %; <strong>Low</strong> si la tasa supera el 30 %; <strong>Medium</strong> en otro caso.</td>
+<td>Pulso manual</td>
+<td><code>.alpaquitay/pulse.json</code> (comando <code>pulso</code>)</td>
+<td>SPACE (satisfacción, desempeño, actividad, colaboración, eficiencia) y DevEx (ciclos de feedback, carga cognitiva, flujo)</td>
 </tr>
 </tbody>
 </table></div>
-<aside class="callout callout-important"><p class="callout-title">Importante</p>
-<p>Son <strong>aproximaciones derivadas del repositorio</strong>, no métricas DORA operativas: Git no sabe cuándo despliegas ni cuándo hay un incidente. Alpaquitay las etiqueta así a propósito. Mejora la señal enlazando commits con <code>#SPEC-xxx</code> y con menos <em>hotfix</em>.</p>
-</aside>
+<p>Lo que Git no puede saber —despliegues reales a producción e incidentes— se muestra como proxy o <strong>N/D</strong> con la integración necesaria (PagerDuty, incident.io, issues etiquetados…). El encabezado del reporte indica la cobertura: cuántas métricas están medidas, cuántas son proxy y cuántas no tienen fuente. El nivel final es <strong>referencial</strong> y solo se calcula cuando hay al menos dos señales con datos.</p>
+<h2 id="pulso">pulso</h2>
+<p>SPACE y DevEx no se pueden medir desde Git: reflejan percepción del equipo. <code>pulso</code> las registra a mano en <code>.alpaquitay/pulse.json</code>:</p>
+<div class="code" data-lang="Texto"><pre><code class="language-text">pulso {&quot;space&quot;:{&quot;satisfaction&quot;:4,&quot;performance&quot;:4,&quot;activity&quot;:3,&quot;collaboration&quot;:4,&quot;efficiency&quot;:3},&quot;devex&quot;:{&quot;feedbackCycleHours&quot;:24,&quot;cognitiveLoad&quot;:2,&quot;flowState&quot;:4}}
+</code></pre></div>
+<p>Sin argumentos muestra el último pulso y su antigüedad. Las escalas son 1-5 (en carga cognitiva, 5 es peor). Un pulso con más de 90 días se muestra como proxy. Versiona <code>pulse.json</code> si quieres conservar el historial.</p>
 <h2 id="deuda">deuda</h2>
 <p>Muestra la puntuación (de 0 a 100), una barra y el estado: <em>sana</em>, <em>alta — revisa antes de seguir</em> (desde 70) o <em>techo roto — paga deuda antes de Build</em> (desde 100). Las reglas de puntos están en <a href="../arnes/#la-deuda-agentica">Cómo piensa el arnés</a>.</p>
 <h2 id="economia">economía</h2>
@@ -227,7 +231,7 @@
 <a class="next" href="../docs/"><span>Siguiente</span>Docs · documentos con un agente</a>
 </nav>
 </article>
-<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#resumen">Resumen</a></li><li class="l2"><a href="#onboard">onboard</a></li><li class="l2"><a href="#dora">dora</a></li><li class="l2"><a href="#deuda">deuda</a></li><li class="l2"><a href="#economia">economía</a></li><li class="l2"><a href="#postmortem">postmortem</a></li><li class="l2"><a href="#diff-si-aplicar-y-no">diff, si aplicar y no</a></li><li class="l2"><a href="#verificar-pr">verificar PR</a></li><li class="l2"><a href="#promover">promover</a></li><li class="l2"><a href="#si">si</a></li></ul></nav>
+<nav class="toc" aria-label="En esta página"><p class="toc-title">En esta página</p><ul><li class="l2"><a href="#resumen">Resumen</a></li><li class="l2"><a href="#onboard">onboard</a></li><li class="l2"><a href="#dora">dora</a></li><li class="l2"><a href="#pulso">pulso</a></li><li class="l2"><a href="#deuda">deuda</a></li><li class="l2"><a href="#economia">economía</a></li><li class="l2"><a href="#postmortem">postmortem</a></li><li class="l2"><a href="#diff-si-aplicar-y-no">diff, si aplicar y no</a></li><li class="l2"><a href="#verificar-pr">verificar PR</a></li><li class="l2"><a href="#promover">promover</a></li><li class="l2"><a href="#si">si</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>

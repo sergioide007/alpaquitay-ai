@@ -15,7 +15,7 @@ Cada receta indica para quién es, qué necesitas y los pasos, con enlaces al ca
 
 1. Abre la carpeta y el Hub (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd>).
 2. Escribe `onboard`. Obtienes el *stack*, las carpetas de código reales, los comandos de test y build y un ADR-001 en `.alpaquitay/`. [Comandos del chat](../comandos-chat/#onboard)
-3. Escribe `dora` para ver cómo se ha entregado hasta ahora: frecuencia, proporción de arreglos y trazabilidad. [Comandos del chat](../comandos-chat/#dora)
+3. Escribe `dora` para ver el estado de entrega con fuentes reales: frecuencia, *lead time*, tasa de fallo y retrabajo desde Git (como proxies), más SPACE y DevEx — lo que no tiene fuente sale **N/D** con la integración que haría falta. [Comandos del chat](../comandos-chat/#dora)
 4. Abre **Architecture** y pulsa **↻ Re-infer**: verás los servicios, bases de datos y colas que el proyecto usa de verdad. [Arquitectura](../arquitectura/)
 5. Pregunta en el chat: *«explica cómo fluye una petición de reserva por este proyecto»*.
 6. Escribe una especificación con lo que vas a cambiar y empieza por la tarea más pequeña. La primera `si aplicar` te enseñará el ciclo completo con *checkpoint*.
@@ -88,4 +88,4 @@ Cada receta indica para quién es, qué necesitas y los pasos, con enlaces al ca
 4. Si la deuda pasa de 70, para y paga: aplica o descarta diffs, cierra tareas con evidencia y vuelve a ejecutar `onboard` si cambió el *stack*.
 
 > [!NOTE]
-> Las cifras DORA de Alpaquitay salen de Git y están etiquetadas como **señales**, no como métricas operativas. Para decisiones de gestión, combínalas con tus datos reales de despliegue e incidentes.
+> Las cifras DORA de Alpaquitay salen de Git y de `gh` (si está autenticado), y cada una va etiquetada como **medida**, **proxy** o **N/D**: lo que el repositorio no puede saber —despliegues reales, incidentes, percepción del equipo— no se inventa. Para métricas medidas de PRs ejecuta `gh auth login`; para SPACE y DevEx registra un pulso con `pulso`.

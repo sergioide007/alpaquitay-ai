@@ -252,6 +252,9 @@
 <aside class="callout callout-tip"><p class="callout-title">Consejo</p>
 <p>Sé concreto y usa el vocabulario del dominio: «haz un modelo de amenazas STRIDE del endpoint de pagos de este proyecto» llega al especialista DevSecOps con contexto útil. Una pregunta sin esas palabras («¿es seguro mi login?») se queda en Flash y la responde el modelo general.</p>
 </aside>
+<aside class="callout callout-note"><p class="callout-title">Nota</p>
+<p>Las métricas DORA/SPACE/DevEx del comando <code>dora</code> se calculan con fuentes reales —Git local, <code>gh</code> CLI opcional y el pulso manual <code>pulso</code>— y cada una se etiqueta como <strong>medida</strong>, <strong>proxy</strong> o <strong>N/D</strong> (sin fuente). El especialista DevOps puede razonar sobre ellas, pero el reporte honesto lo genera el arnés, no el modelo.</p>
+</aside>
 <p>Cada especialista sigue una arquitectura hexagonal (puertos y adaptadores), con un modelo de dominio puro y sus reglas de control:</p>
 <figure class="figure"><a class="zoom" href="../diagrams/07-hexagonal-domain-shell.svg" aria-label="Ampliar: Especialista con arquitectura hexagonal"><img src="../diagrams/07-hexagonal-domain-shell.svg" alt="Especialista con arquitectura hexagonal" width="1120" height="890" loading="lazy" decoding="async"></a><figcaption>Puertos primarios, casos de uso, dominio, reglas de control, puertos secundarios y adaptadores.</figcaption></figure>
 

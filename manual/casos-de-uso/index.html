@@ -69,7 +69,7 @@
 <ol>
 <li>Abre la carpeta y el Hub (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd>).</li>
 <li>Escribe <code>onboard</code>. Obtienes el <em>stack</em>, las carpetas de código reales, los comandos de test y build y un ADR-001 en <code>.alpaquitay/</code>. <a href="../comandos-chat/#onboard">Comandos del chat</a></li>
-<li>Escribe <code>dora</code> para ver cómo se ha entregado hasta ahora: frecuencia, proporción de arreglos y trazabilidad. <a href="../comandos-chat/#dora">Comandos del chat</a></li>
+<li>Escribe <code>dora</code> para ver el estado de entrega con fuentes reales: frecuencia, <em>lead time</em>, tasa de fallo y retrabajo desde Git (como proxies), más SPACE y DevEx — lo que no tiene fuente sale <strong>N/D</strong> con la integración que haría falta. <a href="../comandos-chat/#dora">Comandos del chat</a></li>
 <li>Abre <strong>Architecture</strong> y pulsa <strong>↻ Re-infer</strong>: verás los servicios, bases de datos y colas que el proyecto usa de verdad. <a href="../arquitectura/">Arquitectura</a></li>
 <li>Pregunta en el chat: <em>«explica cómo fluye una petición de reserva por este proyecto»</em>.</li>
 <li>Escribe una especificación con lo que vas a cambiar y empieza por la tarea más pequeña. La primera <code>si aplicar</code> te enseñará el ciclo completo con <em>checkpoint</em>.</li>
@@ -135,7 +135,7 @@
 <li>Si la deuda pasa de 70, para y paga: aplica o descarta diffs, cierra tareas con evidencia y vuelve a ejecutar <code>onboard</code> si cambió el <em>stack</em>.</li>
 </ol>
 <aside class="callout callout-note"><p class="callout-title">Nota</p>
-<p>Las cifras DORA de Alpaquitay salen de Git y están etiquetadas como <strong>señales</strong>, no como métricas operativas. Para decisiones de gestión, combínalas con tus datos reales de despliegue e incidentes.</p>
+<p>Las cifras DORA de Alpaquitay salen de Git y de <code>gh</code> (si está autenticado), y cada una va etiquetada como <strong>medida</strong>, <strong>proxy</strong> o <strong>N/D</strong>: lo que el repositorio no puede saber —despliegues reales, incidentes, percepción del equipo— no se inventa. Para métricas medidas de PRs ejecuta <code>gh auth login</code>; para SPACE y DevEx registra un pulso con <code>pulso</code>.</p>
 </aside>
 
 <div class="doc-foot">

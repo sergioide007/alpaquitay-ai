@@ -1,9 +1,9 @@
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { GitLog, GitCommit } from './interfaces';
 import { isUsableRoot } from './WorkspaceRoot';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export class GitIntegration {
   constructor(private readonly workspaceRoot: string) {}
@@ -13,9 +13,10 @@ export class GitIntegration {
     // (DORA con datos ajenos). Es preferible `available: false` a metricas falsas.
     if (!isUsableRoot(this.workspaceRoot)) { return { available: false, commits: [] }; }
     try {
-      const { stdout } = await execAsync(
-        `git log --format="%H|%an|%ar|%s" -${limit}`,
-        { cwd: this.workspaceRoot, timeout: 8000 }
+      const { stdout } = await execFileAsync(
+        'git',
+        ['log', `--format=%H|%an|%ar|%s`, `-${limit}`],
+        { cwd: this.workspaceRoot, timeout: 8000, windowsHide: true }
       );
       const commits: GitCommit[] = stdout
         .trim()

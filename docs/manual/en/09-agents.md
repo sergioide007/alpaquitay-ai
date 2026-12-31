@@ -80,6 +80,9 @@ There are **17 registered specialists** in all, each anchored to its reference s
 > [!TIP]
 > Be specific and use the domain vocabulary: "build a STRIDE threat model of this project's payments endpoint" reaches the DevSecOps specialist with useful context. A question without those words ("is my login secure?") stays in Flash and the general model answers it.
 
+> [!NOTE]
+> The DORA/SPACE/DevEx metrics of the `dora` command are computed from real sources —local Git, optional `gh` CLI and the manual `pulso` pulse— and each one is labelled **measured**, **proxy** or **N/D** (no source). The DevOps specialist can reason about them, but the honest report comes from the harness, not the model.
+
 Every specialist follows a hexagonal architecture (ports and adapters), with a pure domain model and its guardrails:
 
 ![A specialist with hexagonal architecture](diagrams/07-hexagonal-domain-shell.svg "Primary ports, use cases, domain, guardrails, secondary ports and adapters.")
