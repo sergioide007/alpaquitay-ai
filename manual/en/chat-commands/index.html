@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chat commands · Alpaquitay AI manual</title>
-<meta name="description" content="Reference for the commands the Alpaquitay AI harness chat understands: onboard, dora, deuda, economía, postmortem, diff, si aplicar, no, promover and si.">
+<meta name="description" content="Reference for the commands the Alpaquitay AI harness chat understands: onboard, dora, pulso, deuda, economía, postmortem, diff, si aplicar, no, promover and si.">
 <link rel="canonical" href="https://alpaquitay-ai.specsolid.com/manual/en/chat-commands/">
 <link rel="alternate" hreflang="en" href="https://alpaquitay-ai.specsolid.com/manual/en/chat-commands/">
 <link rel="alternate" hreflang="es" href="https://alpaquitay-ai.specsolid.com/manual/comandos-chat/">
@@ -12,14 +12,14 @@
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://alpaquitay-ai.specsolid.com/manual/en/chat-commands/">
 <meta property="og:title" content="Chat commands">
-<meta property="og:description" content="Reference for the commands the Alpaquitay AI harness chat understands: onboard, dora, deuda, economía, postmortem, diff, si aplicar, no, promover and si.">
+<meta property="og:description" content="Reference for the commands the Alpaquitay AI harness chat understands: onboard, dora, pulso, deuda, economía, postmortem, diff, si aplicar, no, promover and si.">
 <meta property="og:locale" content="en_US">
 <meta name="theme-color" content="#07100d">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
 <link rel="stylesheet" href="../../assets/manual.css?v=ae81f6f39c">
 <script>try{var t=localStorage.getItem('alpaquitay-manual-theme');if(t){document.documentElement.setAttribute('data-theme',t);}else if(matchMedia('(prefers-color-scheme: light)').matches){document.documentElement.setAttribute('data-theme','light');}}catch(e){}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Chat commands","description":"Reference for the commands the Alpaquitay AI harness chat understands: onboard, dora, deuda, economía, postmortem, diff, si aplicar, no, promover and si.","inLanguage":"en","url":"https://alpaquitay-ai.specsolid.com/manual/en/chat-commands/","isPartOf":{"@type":"WebSite","name":"Alpaquitay AI","url":"https://alpaquitay-ai.specsolid.com/"},"about":{"@type":"SoftwareApplication","name":"Alpaquitay AI","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Visual Studio Code)"},"author":{"@type":"Person","name":"Sergio Perez Ruiz","url":"https://www.specsolid.com/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Chat commands","description":"Reference for the commands the Alpaquitay AI harness chat understands: onboard, dora, pulso, deuda, economía, postmortem, diff, si aplicar, no, promover and si.","inLanguage":"en","url":"https://alpaquitay-ai.specsolid.com/manual/en/chat-commands/","isPartOf":{"@type":"WebSite","name":"Alpaquitay AI","url":"https://alpaquitay-ai.specsolid.com/"},"about":{"@type":"SoftwareApplication","name":"Alpaquitay AI","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Visual Studio Code)"},"author":{"@type":"Person","name":"Sergio Perez Ruiz","url":"https://www.specsolid.com/"}}</script>
 </head>
 <body>
 <a class="skip" href="#contenido">Skip to content</a>
@@ -84,7 +84,12 @@
 </tr>
 <tr>
 <td><code>dora</code></td>
-<td>DORA signals from the last 40 commits.</td>
+<td>DORA + SPACE + DevEx report with real sources; anything without a source shows <strong>N/D</strong>.</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>pulso</code> (pulse)</td>
+<td>Shows or records (<code>pulso {json}</code>) the SPACE/DevEx pulse in <code>.alpaquitay/pulse.json</code>.</td>
 <td>No</td>
 </tr>
 <tr>
@@ -148,40 +153,39 @@
 </ul>
 <p>It also <strong>removes 10 debt points</strong>. Run it once when you start, and again if your stack changes.</p>
 <h2 id="dora">dora</h2>
-<p>Computes delivery <strong>signals</strong> from <code>git log</code> (the last 40 commits), with no external telemetry:</p>
+<p>Builds a <strong>DORA + SPACE + DevEx</strong> report where every metric declares its source and status: <strong>measured</strong> (📏), <strong>proxy</strong> (≈, derived from real data but not the exact event) or <strong>N/D</strong> (no connected source, with the reason and what would be needed). It never invents numbers.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
-<th>Signal</th>
-<th>How it is computed</th>
+<th>Layer</th>
+<th>Source</th>
+<th>What it provides</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Frequency</td>
-<td>15 or more commits: &quot;daily or better&quot;; 6 or more: &quot;weekly&quot;; fewer: &quot;occasional&quot;.</td>
+<td>Local Git</td>
+<td><code>git log</code> with real dates, tags and merges to the delivery branch</td>
+<td>Deployment frequency (proxy: merges + tags), lead time (proxy: commit → merge), change failure and rework rates (fix/revert commits touching files changed in the previous 30 days)</td>
 </tr>
 <tr>
-<td>Lead time</td>
-<td>&quot;Traceable by #SPEC&quot; when commits are linked to tasks.</td>
+<td>GitHub CLI</td>
+<td>Authenticated <code>gh</code> (optional, no dependencies)</td>
+<td>PR lead time (created → merged), merge frequency, CI health and MTTR via incident-labelled issues</td>
 </tr>
 <tr>
-<td>Failure rate</td>
-<td>Share of commits that are <em>fix</em>, <em>hotfix</em>, <em>revert</em>, <em>rollback</em> or <em>bug</em>.</td>
-</tr>
-<tr>
-<td>Recovery</td>
-<td>Through the harness checkpoints (stashes).</td>
-</tr>
-<tr>
-<td>Level</td>
-<td><strong>High</strong> when at least 60% of commits are linked and the failure rate is ≤ 15%; <strong>Low</strong> when the rate is above 30%; <strong>Medium</strong> otherwise.</td>
+<td>Manual pulse</td>
+<td><code>.alpaquitay/pulse.json</code> (<code>pulso</code> command)</td>
+<td>SPACE (satisfaction, performance, activity, collaboration, efficiency) and DevEx (feedback cycles, cognitive load, flow state)</td>
 </tr>
 </tbody>
 </table></div>
-<aside class="callout callout-important"><p class="callout-title">Important</p>
-<p>These are <strong>repository-derived proxies</strong>, not operational DORA metrics: Git does not know when you deploy or when there is an incident. Alpaquitay labels them that way on purpose. Improve the signal by linking commits with <code>#SPEC-xxx</code> and with fewer hotfixes.</p>
-</aside>
+<p>What Git cannot know —real production deployments and incidents— shows as proxy or <strong>N/D</strong> with the integration it needs (PagerDuty, incident.io, labelled issues…). The report header shows coverage: how many metrics are measured, proxied or missing a source. The final level is <strong>indicative</strong> and is only computed when at least two signals have data.</p>
+<h2 id="pulso">pulso</h2>
+<p>SPACE and DevEx cannot be measured from Git: they reflect the team's perception. <code>pulso</code> records them by hand in <code>.alpaquitay/pulse.json</code>:</p>
+<div class="code" data-lang="Text"><pre><code class="language-text">pulso {&quot;space&quot;:{&quot;satisfaction&quot;:4,&quot;performance&quot;:4,&quot;activity&quot;:3,&quot;collaboration&quot;:4,&quot;efficiency&quot;:3},&quot;devex&quot;:{&quot;feedbackCycleHours&quot;:24,&quot;cognitiveLoad&quot;:2,&quot;flowState&quot;:4}}
+</code></pre></div>
+<p>With no arguments it shows the latest pulse and its age. Scales are 1-5 (for cognitive load, 5 is worse). A pulse older than 90 days is shown as a proxy. Version <code>pulse.json</code> if you want to keep history.</p>
 <h2 id="deuda">deuda</h2>
 <p>Shows the score (0 to 100), a bar and the status: <em>sana</em> (healthy), <em>alta — revisa antes de seguir</em> (high, from 70) or <em>techo roto — paga deuda antes de Build</em> (ceiling broken, from 100). The point rules are in <a href="../harness/#agentic-debt">How the harness thinks</a>.</p>
 <h2 id="economia">economía</h2>
@@ -227,7 +231,7 @@
 <a class="next" href="../docs/"><span>Next</span>Docs · documents with an agent</a>
 </nav>
 </article>
-<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#onboard">onboard</a></li><li class="l2"><a href="#dora">dora</a></li><li class="l2"><a href="#deuda">deuda</a></li><li class="l2"><a href="#economia">economía</a></li><li class="l2"><a href="#postmortem">postmortem</a></li><li class="l2"><a href="#diff-si-aplicar-and-no">diff, si aplicar and no</a></li><li class="l2"><a href="#verificar-pr">verificar PR</a></li><li class="l2"><a href="#promover">promover</a></li><li class="l2"><a href="#si">si</a></li></ul></nav>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul><li class="l2"><a href="#summary">Summary</a></li><li class="l2"><a href="#onboard">onboard</a></li><li class="l2"><a href="#dora">dora</a></li><li class="l2"><a href="#pulso">pulso</a></li><li class="l2"><a href="#deuda">deuda</a></li><li class="l2"><a href="#economia">economía</a></li><li class="l2"><a href="#postmortem">postmortem</a></li><li class="l2"><a href="#diff-si-aplicar-and-no">diff, si aplicar and no</a></li><li class="l2"><a href="#verificar-pr">verificar PR</a></li><li class="l2"><a href="#promover">promover</a></li><li class="l2"><a href="#si">si</a></li></ul></nav>
 </main>
 </div>
 <div class="search" id="search" hidden>

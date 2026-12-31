@@ -80,6 +80,9 @@ En total hay **17 especialistas** registrados, cada uno anclado a sus normas de 
 > [!TIP]
 > Sé concreto y usa el vocabulario del dominio: «haz un modelo de amenazas STRIDE del endpoint de pagos de este proyecto» llega al especialista DevSecOps con contexto útil. Una pregunta sin esas palabras («¿es seguro mi login?») se queda en Flash y la responde el modelo general.
 
+> [!NOTE]
+> Las métricas DORA/SPACE/DevEx del comando `dora` se calculan con fuentes reales —Git local, `gh` CLI opcional y el pulso manual `pulso`— y cada una se etiqueta como **medida**, **proxy** o **N/D** (sin fuente). El especialista DevOps puede razonar sobre ellas, pero el reporte honesto lo genera el arnés, no el modelo.
+
 Cada especialista sigue una arquitectura hexagonal (puertos y adaptadores), con un modelo de dominio puro y sus reglas de control:
 
 ![Especialista con arquitectura hexagonal](diagrams/07-hexagonal-domain-shell.svg "Puertos primarios, casos de uso, dominio, reglas de control, puertos secundarios y adaptadores.")

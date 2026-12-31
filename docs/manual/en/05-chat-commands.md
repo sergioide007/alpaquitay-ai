@@ -1,7 +1,7 @@
 ---
 title: Chat commands
 nav: Chat commands
-description: Reference for the commands the Alpaquitay AI harness chat understands: onboard, dora, deuda, economía, postmortem, diff, si aplicar, no, promover and si.
+description: Reference for the commands the Alpaquitay AI harness chat understands: onboard, dora, pulso, deuda, economía, postmortem, diff, si aplicar, no, promover and si.
 ---
 
 # Chat commands
@@ -21,7 +21,8 @@ caption: The harness's local commands on a real project: first analysis, DORA si
 | Command | What it does | Calls a model? |
 |---|---|---|
 | `onboard` | Analyses the project, detects build and test, writes ADR-001 and computes DORA. | No |
-| `dora` | DORA signals from the last 40 commits. | No |
+| `dora` | DORA + SPACE + DevEx report with real sources; anything without a source shows **N/D**. | No |
+| `pulso` (pulse) | Shows or records (`pulso {json}`) the SPACE/DevEx pulse in `.alpaquitay/pulse.json`. | No |
 | `deuda` (debt) | Shows the agentic debt meter. | No |
 | `economía` or `economia` (economy) | Local operations versus model calls in the session. | No |
 | `postmortem <text>` | Classifies a failure you paste (build, test, lint, write…). | No |
@@ -50,18 +51,25 @@ It also **removes 10 debt points**. Run it once when you start, and again if you
 
 ## dora
 
-Computes delivery **signals** from `git log` (the last 40 commits), with no external telemetry:
+Builds a **DORA + SPACE + DevEx** report where every metric declares its source and status: **measured** (📏), **proxy** (≈, derived from real data but not the exact event) or **N/D** (no connected source, with the reason and what would be needed). It never invents numbers.
 
-| Signal | How it is computed |
-|---|---|
-| Frequency | 15 or more commits: "daily or better"; 6 or more: "weekly"; fewer: "occasional". |
-| Lead time | "Traceable by #SPEC" when commits are linked to tasks. |
-| Failure rate | Share of commits that are *fix*, *hotfix*, *revert*, *rollback* or *bug*. |
-| Recovery | Through the harness checkpoints (stashes). |
-| Level | **High** when at least 60% of commits are linked and the failure rate is ≤ 15%; **Low** when the rate is above 30%; **Medium** otherwise. |
+| Layer | Source | What it provides |
+|---|---|---|
+| Local Git | `git log` with real dates, tags and merges to the delivery branch | Deployment frequency (proxy: merges + tags), lead time (proxy: commit → merge), change failure and rework rates (fix/revert commits touching files changed in the previous 30 days) |
+| GitHub CLI | Authenticated `gh` (optional, no dependencies) | PR lead time (created → merged), merge frequency, CI health and MTTR via incident-labelled issues |
+| Manual pulse | `.alpaquitay/pulse.json` (`pulso` command) | SPACE (satisfaction, performance, activity, collaboration, efficiency) and DevEx (feedback cycles, cognitive load, flow state) |
 
-> [!IMPORTANT]
-> These are **repository-derived proxies**, not operational DORA metrics: Git does not know when you deploy or when there is an incident. Alpaquitay labels them that way on purpose. Improve the signal by linking commits with `#SPEC-xxx` and with fewer hotfixes.
+What Git cannot know —real production deployments and incidents— shows as proxy or **N/D** with the integration it needs (PagerDuty, incident.io, labelled issues…). The report header shows coverage: how many metrics are measured, proxied or missing a source. The final level is **indicative** and is only computed when at least two signals have data.
+
+## pulso
+
+SPACE and DevEx cannot be measured from Git: they reflect the team's perception. `pulso` records them by hand in `.alpaquitay/pulse.json`:
+
+```text
+pulso {"space":{"satisfaction":4,"performance":4,"activity":3,"collaboration":4,"efficiency":3},"devex":{"feedbackCycleHours":24,"cognitiveLoad":2,"flowState":4}}
+```
+
+With no arguments it shows the latest pulse and its age. Scales are 1-5 (for cognitive load, 5 is worse). A pulse older than 90 days is shown as a proxy. Version `pulse.json` if you want to keep history.
 
 ## deuda
 

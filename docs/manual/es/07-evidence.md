@@ -14,7 +14,7 @@ La pestaña **Evidence** es el panel de control de entrega: reúne en una pantal
 
 | Tarjeta | Qué muestra |
 |---|---|
-| **Repository signal** | El nivel DORA aproximado calculado desde Git (*High*, *Medium*, *Low* o *sin datos*). |
+| **Repository signal** | El nivel DORA/SPACE/DevEx referencial: cada métrica va etiquetada como medida, proxy o **N/D** según tenga fuente real. |
 | **Agentic debt** | La deuda actual sobre 100. |
 | **Review queue** | Cuántos archivos tienen un diff pendiente de tu decisión. |
 | **Session economy** | Operaciones locales frente a llamadas a modelos. |
@@ -36,7 +36,7 @@ Si la cola está vacía verás *«No pending changes. The harness writes only af
 
 ## Historial Git trazable
 
-Los últimos commits del repositorio, con una marca en los que enlazan una tarea (`#SPEC-001` o `[SPEC: 001]`). El aviso que lo acompaña es intencionado: las cifras DORA son **aproximaciones derivadas del repositorio**; conecta tus eventos reales de despliegue e incidentes antes de tratarlas como mediciones operativas.
+Los últimos commits del repositorio, con una marca en los que enlazan una tarea (`#SPEC-001` o `[SPEC: 001]`). El aviso que lo acompaña es intencionado: las cifras DORA se calculan desde Git y, si está autenticado, `gh`; cada una declara si es **medida**, **proxy** o **N/D** (sin fuente). Las que Git no puede observar —despliegues reales e incidentes— se conectan con tu tooling de incidentes; SPACE y DevEx se registran con el comando `pulso`.
 
 ## Techo de deuda
 

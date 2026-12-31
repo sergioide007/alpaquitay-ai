@@ -1,7 +1,7 @@
 ---
 title: Comandos del chat
 nav: Comandos del chat
-description: Referencia de los comandos que entiende el chat del arnés de Alpaquitay AI: onboard, dora, deuda, economía, postmortem, diff, si aplicar, no, promover y si.
+description: Referencia de los comandos que entiende el chat del arnés de Alpaquitay AI: onboard, dora, pulso, deuda, economía, postmortem, diff, si aplicar, no, promover y si.
 ---
 
 # Comandos del chat
@@ -21,7 +21,8 @@ caption: Los comandos locales del arnés en un proyecto real: análisis inicial,
 | Comando | Qué hace | ¿Llama a un modelo? |
 |---|---|---|
 | `onboard` | Analiza el proyecto, detecta build y test, escribe el ADR-001 y calcula DORA. | No |
-| `dora` | Señales DORA a partir de los últimos 40 commits. | No |
+| `dora` | Reporte DORA + SPACE + DevEx con fuentes reales; lo que no tiene fuente sale **N/D**. | No |
+| `pulso` | Muestra o registra (`pulso {json}`) el pulso SPACE/DevEx en `.alpaquitay/pulse.json`. | No |
 | `deuda` | Muestra el medidor de deuda agéntica. | No |
 | `economía` (o `economia`) | Operaciones locales frente a llamadas a modelos en la sesión. | No |
 | `postmortem <texto>` | Clasifica un fallo que pegas (build, test, lint, escritura…). | No |
@@ -50,18 +51,25 @@ Además **resta 10 puntos de deuda**. Ejecútalo una vez al empezar y de nuevo s
 
 ## dora
 
-Calcula **señales** de entrega a partir de `git log` (los últimos 40 commits), sin telemetría externa:
+Genera un reporte **DORA + SPACE + DevEx** donde cada métrica declara su fuente y su estado: **medida** (📏), **proxy** (≈, derivada de datos reales pero no del evento exacto) o **N/D** (sin fuente conectada, con la razón y lo que haría falta). Nunca inventa números.
 
-| Señal | Cómo se calcula |
-|---|---|
-| Frecuencia | 15 o más commits: «diaria o mejor»; 6 o más: «semanal»; menos: «ocasional». |
-| *Lead time* | «Trazable por #SPEC» si hay commits enlazados a tareas. |
-| Tasa de fallo | Porcentaje de commits que son *fix*, *hotfix*, *revert*, *rollback* o *bug*. |
-| Recuperación | Mediante los *checkpoints* (*stash*) del arnés. |
-| Nivel | **High** si al menos el 60 % de los commits están enlazados y la tasa de fallo es ≤ 15 %; **Low** si la tasa supera el 30 %; **Medium** en otro caso. |
+| Capa | Fuente | Qué aporta |
+|---|---|---|
+| Git local | `git log` con fechas reales, tags y merges a la rama de entrega | Frecuencia de despliegue (proxy: merges + tags), *lead time* (proxy: commit → merge), tasa de fallo y retrabajo (commits *fix*/*revert* sobre archivos tocados en los 30 días previos) |
+| GitHub CLI | `gh` autenticado (opcional, sin dependencias) | *Lead time* de PRs (creado → merge), frecuencia de merges, salud de CI y MTTR vía issues de incidente |
+| Pulso manual | `.alpaquitay/pulse.json` (comando `pulso`) | SPACE (satisfacción, desempeño, actividad, colaboración, eficiencia) y DevEx (ciclos de feedback, carga cognitiva, flujo) |
 
-> [!IMPORTANT]
-> Son **aproximaciones derivadas del repositorio**, no métricas DORA operativas: Git no sabe cuándo despliegas ni cuándo hay un incidente. Alpaquitay las etiqueta así a propósito. Mejora la señal enlazando commits con `#SPEC-xxx` y con menos *hotfix*.
+Lo que Git no puede saber —despliegues reales a producción e incidentes— se muestra como proxy o **N/D** con la integración necesaria (PagerDuty, incident.io, issues etiquetados…). El encabezado del reporte indica la cobertura: cuántas métricas están medidas, cuántas son proxy y cuántas no tienen fuente. El nivel final es **referencial** y solo se calcula cuando hay al menos dos señales con datos.
+
+## pulso
+
+SPACE y DevEx no se pueden medir desde Git: reflejan percepción del equipo. `pulso` las registra a mano en `.alpaquitay/pulse.json`:
+
+```text
+pulso {"space":{"satisfaction":4,"performance":4,"activity":3,"collaboration":4,"efficiency":3},"devex":{"feedbackCycleHours":24,"cognitiveLoad":2,"flowState":4}}
+```
+
+Sin argumentos muestra el último pulso y su antigüedad. Las escalas son 1-5 (en carga cognitiva, 5 es peor). Un pulso con más de 90 días se muestra como proxy. Versiona `pulse.json` si quieres conservar el historial.
 
 ## deuda
 

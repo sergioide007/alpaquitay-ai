@@ -122,7 +122,8 @@ Every request is perceived, routed to exactly one lane, previewed before any wri
 | Command | Effect |
 |---------|--------|
 | `onboard` | Legacy onboarding: fingerprint + platform + ADR-001 + DORA |
-| `dora` | DORA metrics from git log (frequency, lead time, change failure) |
+| `dora` | DORA+SPACE+DevEx report from real sources (git, optional gh, pulse); N/D without source |
+| `pulso` | Record/show the manual SPACE/DevEx pulse |
 | `deuda` | Agentic debt meter (ceiling at 100 blocks Build) |
 | `economía` | Session cost: LLM calls vs free local operations |
 | `postmortem <log>` | Classify a pasted failure (build/test/lint/write) |

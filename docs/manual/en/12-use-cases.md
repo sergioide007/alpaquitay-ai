@@ -15,7 +15,7 @@ Each recipe says who it is for, what you need and the steps, with links to the c
 
 1. Open the folder and the Hub (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd>).
 2. Type `onboard`. You get the stack, the real source folders, the test and build commands and an ADR-001 in `.alpaquitay/`. [Chat commands](../chat-commands/#onboard)
-3. Type `dora` to see how delivery has gone so far: frequency, share of fixes and traceability. [Chat commands](../chat-commands/#dora)
+3. Type `dora` to see delivery health from real sources: frequency, lead time, change failure and rework rates from Git (as proxies), plus SPACE and DevEx — anything without a source shows **N/D** with the integration it needs. [Chat commands](../chat-commands/#dora)
 4. Open **Architecture** and click **↻ Re-infer**: you will see the services, databases and queues the project really uses. [Architecture](../architecture/)
 5. Ask in the chat: *"explain how a booking request flows through this project"*.
 6. Write a spec with what you are going to change and start with the smallest task. The first `si aplicar` will show you the whole cycle with a checkpoint.
@@ -88,4 +88,4 @@ Each recipe says who it is for, what you need and the steps, with links to the c
 4. If debt passes 70, stop and pay it down: apply or discard diffs, close tasks with evidence and run `onboard` again if the stack changed.
 
 > [!NOTE]
-> Alpaquitay's DORA figures come from Git and are labelled as **signals**, not operational metrics. For management decisions, combine them with your real deployment and incident data.
+> Alpaquitay's DORA figures come from Git and `gh` (when authenticated), and each one is labelled **measured**, **proxy** or **N/D**: what the repository cannot know —real deployments, incidents, team perception— is never invented. For measured PR metrics run `gh auth login`; for SPACE and DevEx record a pulse with `pulso`.

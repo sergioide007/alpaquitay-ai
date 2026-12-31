@@ -33,7 +33,8 @@ Alpaquitay AI turns VS Code into a complete **harness-driven development environ
 | Command | Effect |
 |---------|--------|
 | `onboard` | Legacy onboarding: fingerprint + platform + ADR-001 + DORA |
-| `dora` | DORA metrics from git log |
+| `dora` | DORA+SPACE+DevEx report: git + optional gh + pulse; N/D without source |
+| `pulso` | Show/record SPACE/DevEx pulse (.alpaquitay/pulse.json) |
 | `deuda` | Agentic debt meter (ceiling 100 blocks Build) |
 | `economía` | Session cost: LLM vs local |
 | `postmortem <log>` | Classify a pasted failure |

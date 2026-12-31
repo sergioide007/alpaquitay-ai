@@ -252,6 +252,9 @@
 <aside class="callout callout-tip"><p class="callout-title">Tip</p>
 <p>Be specific and use the domain vocabulary: &quot;build a STRIDE threat model of this project's payments endpoint&quot; reaches the DevSecOps specialist with useful context. A question without those words (&quot;is my login secure?&quot;) stays in Flash and the general model answers it.</p>
 </aside>
+<aside class="callout callout-note"><p class="callout-title">Note</p>
+<p>The DORA/SPACE/DevEx metrics of the <code>dora</code> command are computed from real sources —local Git, optional <code>gh</code> CLI and the manual <code>pulso</code> pulse— and each one is labelled <strong>measured</strong>, <strong>proxy</strong> or <strong>N/D</strong> (no source). The DevOps specialist can reason about them, but the honest report comes from the harness, not the model.</p>
+</aside>
 <p>Every specialist follows a hexagonal architecture (ports and adapters), with a pure domain model and its guardrails:</p>
 <figure class="figure"><a class="zoom" href="../../diagrams/07-hexagonal-domain-shell.svg" aria-label="Enlarge: A specialist with hexagonal architecture"><img src="../../diagrams/07-hexagonal-domain-shell.svg" alt="A specialist with hexagonal architecture" width="1120" height="890" loading="lazy" decoding="async"></a><figcaption>Primary ports, use cases, domain, guardrails, secondary ports and adapters.</figcaption></figure>
 
