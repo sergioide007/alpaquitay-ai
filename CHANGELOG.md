@@ -8,6 +8,21 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.18.0] — 2026-12-30
+
+### Added
+- **DORA/SPACE/DevEx report with real sources** (`dora` command and Evidence card): delivery metrics come from local Git (real `%aI` dates, tags, merges to the delivery branch, bounded rework detection), optional `gh` CLI (PR lead time, merge frequency, CI health, MTTR via incident-labelled issues) and a manual SPACE/DevEx pulse stored in `.alpaquitay/pulse.json`.
+- **Honest metric contract**: every metric is labelled `measured`, `proxy` or `N/D` with its source, reason and collection timestamp. What Git cannot observe —real deployments, production incidents, team perception— is never invented.
+- **`pulso` command**: shows or records the manual SPACE/DevEx pulse; pulses older than 90 days degrade to proxy.
+
+### Security
+- Git and `gh` metrics run through `execFile` with argument arrays (no shell, no cmd.exe quoting issues), `windowsHide: true` and CRLF→LF normalization. `GitIntegration.getLog` migrated as well.
+
+### Changed
+- Evidence card shows DORA coverage (measured/proxies/commits) plus a per-metric breakdown (`LT · freq · CFR · MTTR · rework`).
+
+---
+
 ## [3.17.0] — 2026-12-17
 
 ### Added
