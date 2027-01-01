@@ -8,6 +8,20 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [Unreleased]
+
+## [3.19.0] — 2026-12-31
+
+### Fixed
+- The DORA report no longer assigns an Elite/High/Medium/Low level from Git or GitHub proxies.
+- PR lead time and merge frequency are reported as proxies, not as measured deployments.
+- Deployment frequency and lead time come from version tags when present; commits are never counted as deployments, and merges are no longer capped at 8.
+- CI duration uses the median from `startedAt`, ignoring runs whose `updatedAt` moved later.
+
+### Security
+- Release now requires the same gates as CI; actions are pinned by SHA and `vsce`/`ovsx` by version.
+- The models Worker sets `preview_urls = false`.
+
 ## [3.18.0] — 2026-12-30
 
 ### Added

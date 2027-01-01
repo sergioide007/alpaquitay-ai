@@ -8,7 +8,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.85.0-blue)](https://github.com/sergioide007/alpaquitay-ai/releases)
-[![Version](https://img.shields.io/badge/version-3.18.0-green)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.19.0-green)](./CHANGELOG.md)
 [![Tests](https://img.shields.io/badge/tests-1051%20passing-brightgreen)](./package.json)
 [![Marketplace](https://img.shields.io/badge/VS%20Marketplace-published-green)](https://marketplace.visualstudio.com/items?itemName=alpaquitay-ai.alpaquitay-ai)
 [![Open VSX](https://img.shields.io/badge/Open%20VSX-published-green)](https://open-vsx.org/extension/alpaquitay-ai/alpaquitay-ai)
@@ -35,7 +35,7 @@ Alpaquitay AI turns VS Code into a complete **harness-driven development environ
 2. **Decides** the right lane — Flash (free), Build (SDD), Deep (specialist)
 3. **Shows** a preview before any write — diff-first, bounded
 4. **Guards** with policy, checkpoints, and debt tracking
-5. **Verifies** with DORA metrics, DoD gates, and agent review
+5. **Verifies** with DoD gates, agent review and DORA-style signals (source declared; no performance level from proxies)
 6. **Leaves evidence** in `.alpaquitay/` (decisions, economy, debt)
 
 **100% open source · MIT license · Privacy-first** — your code and prompts go directly to your chosen AI provider. No Alpaquitay server ever receives them; the optional local engine only downloads signed model files and runs them on your machine.

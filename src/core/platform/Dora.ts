@@ -11,50 +11,11 @@ import { DoraReport, MetricValue, ND } from './metrics/types';
 export type { DoraReport, MetricValue } from './metrics/types';
 export { pulseStatusMarkdown, savePulse, readPulse } from './metrics/surveyMetrics';
 
-const median = (xs: number[]) => {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-};
-
-// Tiers Accelerate: 3=elite, 2=high, 1=medium, 0=low.
-function tierFrequency(perWeek: number): number {
-  return perWeek >= 5 ? 3 : perWeek >= 1 ? 2 : perWeek >= 0.25 ? 1 : 0;
-}
-function tierLeadTime(days: number): number {
-  return days < 1 ? 3 : days < 7 ? 2 : days < 30 ? 1 : 0;
-}
-function tierFailureRate(pct: number): number {
-  return pct < 5 ? 3 : pct < 10 ? 2 : pct < 15 ? 1 : 0;
-}
-const LEVELS = ['Low', 'Medium', 'High', 'Elite'];
-
-function computeLevel(git: GitSignals, gh: GhSignals): { level: string; used: number } {
-  const tiers: number[] = [];
-  const windowStart = Date.now() - git.windowDays * 86400000;
-  const freq = gh.prsPerWeek > 0
-    ? gh.prsPerWeek
-    : (git.merges.filter(m => m.date.getTime() >= windowStart).length +
-       git.tags.filter(t => t.date.getTime() >= windowStart).length) / (git.windowDays / 7);
-  if (freq > 0) tiers.push(tierFrequency(freq));
-
-  const lead = median(gh.prLeadDays);
-  if (lead !== null) tiers.push(tierLeadTime(lead));
-  else {
-    const gitLead = median(git.merges
-      .map(m => m.oldestCommitDate ? (m.date.getTime() - m.oldestCommitDate.getTime()) / 86400000 : null)
-      .filter((x): x is number => x !== null && x >= 0));
-    if (gitLead !== null) tiers.push(tierLeadTime(gitLead));
-  }
-
-  if (git.windowCommits.length > 0) {
-    tiers.push(tierFailureRate((git.fixesInWindow / git.windowCommits.length) * 100));
-  }
-
-  if (tiers.length < 2) return { level: 'sin datos suficientes (se necesitan al menos 2 senales: git+gh o pulso)', used: tiers.length };
-  const worst = Math.min(...tiers);
-  return { level: `${LEVELS[worst]} (referencial)`, used: tiers.length };
+// Un nivel Accelerate exige despliegues e incidentes de produccion. Git y
+// GitHub solo dan aproximaciones, asi que no se clasifica con ellas.
+function computeLevel(git: GitSignals, gh: GhSignals): string {
+  if (!git.available && !gh.available) return 'sin datos suficientes (sin git ni gh)';
+  return 'no evaluable (señales aproximadas; faltan despliegues e incidentes de produccion)';
 }
 
 export interface DoraOptions {
@@ -74,14 +35,15 @@ export async function computeDoraReport(root: string, opts?: DoraOptions): Promi
   const ghDora = gh ? deriveGhDora(gh) : null;
   const survey = deriveSurveyMetrics(pulse);
 
-  // leadTime: prefiere el medido de gh (PR creado->merge); si no, el proxy git.
-  const leadTime: MetricValue = ghDora?.prLeadTime.status === 'measured'
+  // Preferencia: tags de version (llegan hasta la entrega) y despues PRs.
+  const byRelease = (git?.releaseLeadDays.length ?? 0) > 0;
+  const leadTime: MetricValue = !byRelease && ghDora && ghDora.prLeadTime.status !== 'unavailable'
     ? ghDora.prLeadTime
     : (gitDora?.leadTime ?? ND('ninguna', 'sin git disponible ni gh autenticado'));
 
-  // deploymentFrequency: prefiere PRs mergeados/semana (gh) sobre commits.
-  const deploymentFrequency: MetricValue = ghDora?.prFrequency.status === 'measured'
-    ? { ...ghDora.prFrequency, reason: `${ghDora.prFrequency.reason}; los deploys reales siguen sin observarse` }
+  const byTag = (git?.releasesInWindow ?? 0) > 0;
+  const deploymentFrequency: MetricValue = !byTag && ghDora && ghDora.prFrequency.status !== 'unavailable'
+    ? ghDora.prFrequency
     : (gitDora?.deploymentFrequency ?? ND('ninguna', 'sin git ni gh'));
 
   const changeFailureRate = gitDora?.changeFailureRate ?? ND('ninguna', 'sin git disponible');
@@ -100,12 +62,13 @@ export async function computeDoraReport(root: string, opts?: DoraOptions): Promi
   const gitSignals = git ?? {
     available: false, defaultBranch: '', commits: [], windowCommits: [],
     tags: [], merges: [], reworkedFixes: 0, fixesInWindow: 0, windowDays: 90,
+    releaseLeadDays: [], releasesInWindow: 0, mergesInWindow: 0,
   };
   const ghSignals = gh ?? {
     available: false, prLeadDays: [], prsPerWeek: 0, ciPassRate: null, ciMeanMinutes: null,
     mttrHours: [], prsSampled: 0, ciSampled: 0, incidentIssues: 0,
   };
-  const { level } = computeLevel(gitSignals, ghSignals);
+  const level = computeLevel(gitSignals, ghSignals);
 
   return {
     generatedAt: new Date().toISOString(),

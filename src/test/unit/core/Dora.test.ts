@@ -67,6 +67,24 @@ describe('DORA/SPACE/DevEx con fuentes reales', () => {
     expect(md).toContain('DevEx');
   });
 
+  it('no clasifica Elite/High con aproximaciones', async () => {
+    const r = await computeDoraReport(f.root, { ghExec: null });
+    expect(r.level).toMatch(/no evaluable/);
+    expect(r.level).not.toMatch(/Elite|High|Medium|Low/);
+  });
+
+  it('frecuencia y lead time salen de los tags de version', async () => {
+    const d = deriveGitDora(await collectGitSignals(f.root));
+    expect(d.deploymentFrequency.unit).toMatch(/tags de version/);
+    expect(d.leadTime.unit).toBe('commit -> tag de version');
+  });
+
+  it('sin tags ni merges, un commit no cuenta como despliegue', async () => {
+    const s = await collectGitSignals(f.root);
+    const d = deriveGitDora({ ...s, releasesInWindow: 0, mergesInWindow: 0 });
+    expect(d.deploymentFrequency.status).toBe('unavailable');
+  });
+
   it('repo vacio o sin git: todo N/D y nivel honesto', async () => {
     const r = await computeDoraReport('', { ghExec: null });
     expect(r.level).toMatch(/sin datos/);

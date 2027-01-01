@@ -25,12 +25,18 @@ export interface GitSignals {
   reworkedFixes: number;
   fixesInWindow: number;
   windowDays: number;
+  /** Horas de commit a tag de version, en dias (releases de la ventana). */
+  releaseLeadDays: number[];
+  releasesInWindow: number;
+  mergesInWindow: number;
 }
 
 const WINDOW_DAYS = 90;
 const MAX_COMMITS = 200;
 const MAX_MERGES = 8;
-const MAX_FIX_FILES_SCAN = 20;
+const MAX_FIX_FILES_SCAN = 200; // todos los fixes posibles del log
+const MAX_RELEASES_SCAN = 30;
+const RELEASE_TAG = /^v?\d+\.\d+\.\d+/;
 
 async function run(root: string, args: string[], fn: ExecFn): Promise<string | null> {
   try {
@@ -120,10 +126,31 @@ async function countReworkedFixes(
   return { reworked, fixes: fixes.length };
 }
 
+// Un tag de version es la mejor señal de entrega que git puede probar.
+async function collectReleases(
+  root: string, tags: GitTag[], windowStart: number, fn: ExecFn,
+): Promise<{ count: number; leadDays: number[] }> {
+  const releases = tags.filter(t => RELEASE_TAG.test(t.name))
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+  const count = releases.filter(t => t.date.getTime() >= windowStart).length;
+  const leadDays: number[] = [];
+  for (let i = Math.max(1, releases.length - MAX_RELEASES_SCAN); i < releases.length; i++) {
+    const tag = releases[i];
+    if (tag.date.getTime() < windowStart) continue;
+    const out = await run(root, ['log', `${releases[i - 1].name}..${tag.name}`, '--no-merges', '--format=%aI'], fn);
+    for (const iso of (out ?? '').split('\n').filter(Boolean)) {
+      const d = (tag.date.getTime() - new Date(iso).getTime()) / 86400000;
+      if (d >= 0) leadDays.push(d);
+    }
+  }
+  return { count, leadDays };
+}
+
 export async function collectGitSignals(root: string, fn: ExecFn = defaultExec): Promise<GitSignals> {
   const empty: GitSignals = {
     available: false, defaultBranch: '', commits: [], windowCommits: [],
     tags: [], merges: [], reworkedFixes: 0, fixesInWindow: 0, windowDays: WINDOW_DAYS,
+    releaseLeadDays: [], releasesInWindow: 0, mergesInWindow: 0,
   };
   if (!root) return empty;
   const branch = await detectDefaultBranch(root, fn);
@@ -149,12 +176,20 @@ export async function collectGitSignals(root: string, fn: ExecFn = defaultExec):
   const { reworked, fixes } = await countReworkedFixes(root, branch, commits, fn);
   const windowStart = Date.now() - WINDOW_DAYS * 86400000;
 
+  const releases = await collectReleases(root, tags, windowStart, fn);
+  // Conteo completo: `merges` es solo una muestra para el lead time.
+  const mergeCount = await run(root,
+    ['rev-list', '--count', '--merges', `--since=${WINDOW_DAYS} days ago`, branch], fn);
+
   return {
     available: true,
     defaultBranch: branch,
     commits,
     windowCommits: commits.filter(c => c.date.getTime() >= windowStart),
     tags, merges, reworkedFixes: reworked, fixesInWindow: fixes, windowDays: WINDOW_DAYS,
+    releaseLeadDays: releases.leadDays,
+    releasesInWindow: releases.count,
+    mergesInWindow: Number(mergeCount?.trim()) || 0,
   };
 }
 
@@ -175,35 +210,35 @@ export function deriveGitDora(s: GitSignals): {
   const src = 'git';
   const n = s.windowCommits.length;
 
-  // Deployment frequency: merges a la rama de entrega + tags en la ventana.
-  const windowStart = Date.now() - s.windowDays * 86400000;
-  const mergesInWindow = s.merges.filter(m => m.date.getTime() >= windowStart).length;
-  const tagsInWindow = s.tags.filter(t => t.date.getTime() >= windowStart).length;
-  const events = mergesInWindow + tagsInWindow;
+  // Deployment frequency: tags de version; si no hay, merges. Nunca commits.
   let deploymentFrequency: MetricValue;
-  if (events > 0) {
+  if (s.releasesInWindow > 0) {
     deploymentFrequency = proxy(
-      perWeek(events, s.windowDays).toFixed(1), 'despliegues/semana (proxy: merges+tags)', src,
-      `${mergesInWindow} merges a ${s.defaultBranch || 'rama'} + ${tagsInWindow} tags; git no observa el deploy real`,
+      perWeek(s.releasesInWindow, s.windowDays).toFixed(1), 'releases/semana (tags de version)', src,
+      `${s.releasesInWindow} tags de version en la ventana; un tag no confirma que la publicacion termino`,
     );
-  } else if (n > 0) {
+  } else if (s.mergesInWindow > 0) {
     deploymentFrequency = proxy(
-      perWeek(n, s.windowDays).toFixed(1), 'commits/semana (proxy debil)', src,
-      'sin tags ni merges en la ventana: se cuentan commits, no entregas',
+      perWeek(s.mergesInWindow, s.windowDays).toFixed(1), 'merges/semana (proxy debil)', src,
+      `sin tags de version: ${s.mergesInWindow} merges a ${s.defaultBranch || 'la rama'}, que no son despliegues`,
     );
   } else {
-    deploymentFrequency = ND(src, 'sin commits ni tags en la ventana');
+    deploymentFrequency = ND(src, 'sin tags de version ni merges: un commit no es un despliegue');
   }
 
-  // Lead time: mediana commit-mas-antiguo -> merge, solo donde hay merges.
-  const leadDays = s.merges
+  // Lead time: commit -> tag de version; si no hay, commit -> merge.
+  const mergeLead = s.merges
     .map(m => m.oldestCommitDate ? (m.date.getTime() - m.oldestCommitDate.getTime()) / 86400000 : null)
     .filter((x): x is number => x !== null && x >= 0);
-  const med = median(leadDays);
-  const leadTime: MetricValue = med !== null
-    ? proxy(`${days(med)} dias`, 'commit -> merge a rama de entrega', src,
-        'mediana sobre merges; el deploy real puede ocurrir despues')
-    : ND(src, 'sin merges en la rama de entrega; lead time real requiere PRs (gh) o tags por release');
+  const releaseMed = median(s.releaseLeadDays);
+  const mergeMed = median(mergeLead);
+  const leadTime: MetricValue = releaseMed !== null
+    ? proxy(`${days(releaseMed)} dias`, 'commit -> tag de version', src,
+        `mediana de ${s.releaseLeadDays.length} commits; el despliegue real puede ocurrir despues`)
+    : mergeMed !== null
+      ? proxy(`${days(mergeMed)} dias`, 'commit -> merge a rama de entrega', src,
+          'mediana sobre una muestra de merges; no incluye el despliegue')
+      : ND(src, 'sin tags de version ni merges en la rama de entrega');
 
   // Change failure rate: fixes/hotfix/revert sobre commits de la ventana.
   const changeFailureRate: MetricValue = n > 0
