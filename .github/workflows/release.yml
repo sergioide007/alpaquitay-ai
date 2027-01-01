@@ -17,9 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # Runners cache an older Node: without this the security-floor check fails.
           check-latest: true
@@ -30,12 +30,17 @@ jobs:
         run: npm run check:node
 
       - run: npm ci
+      # Same gates as CI: a tag must not publish what CI would reject.
+      - run: npm run lint
       - run: npm run compile
+      - run: npm run typecheck:engine
+      - run: npm run typecheck:worker
       - run: npm test
+      - run: npm run manual:check
 
       - name: Upload coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage
           path: coverage/
@@ -52,9 +57,9 @@ jobs:
       name: production
       url: https://marketplace.visualstudio.com/items?itemName=alpaquitay-ai.alpaquitay-ai
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # Runners cache an older Node: without this the security-floor check fails.
           check-latest: true
@@ -76,13 +81,13 @@ jobs:
           fi
 
       - name: Install vsce + ovsx
-        run: npm install -g @vscode/vsce ovsx
+        run: npm install -g @vscode/vsce@4.1.1 ovsx@1.5.0
 
       - name: Package extension
         run: npx vsce package --out alpaquitay-ai-${{ github.ref_name }}.vsix
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: vsix
           path: '*.vsix'

@@ -4,6 +4,8 @@ name = "alpaquitay-models-cdn"
 main = "worker.ts"
 compatibility_date = "2026-09-01"
 workers_dev = false
+# Preview URLs are a separate switch: turning workers.dev off does not cover them.
+preview_urls = false
 
 # Custom Domain: Cloudflare creates and manages the DNS record. The whole host belongs to this Worker;
 # every path outside /models/ answers 404 (src/local/cdnHandler.ts).

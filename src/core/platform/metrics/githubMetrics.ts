@@ -88,19 +88,21 @@ export async function collectGhSignals(root: string, fn: ExecFn = defaultExec): 
 
   // CI: pass rate y duracion media sobre runs recientes.
   const runOut = await gh(root,
-    ['run', 'list', '--limit', String(RUN_LIMIT), '--json', 'conclusion,status,createdAt,updatedAt'], fn);
+    ['run', 'list', '--limit', String(RUN_LIMIT), '--json', 'conclusion,status,startedAt,updatedAt'], fn);
   let ciPassRate: number | null = null;
   let ciMeanMinutes: number | null = null;
   let ciSampled = 0;
   if (runOut) {
     try {
-      const runs = JSON.parse(runOut) as { conclusion: string | null; status: string; createdAt: string; updatedAt: string }[];
+      const runs = JSON.parse(runOut) as { conclusion: string | null; status: string; startedAt: string; updatedAt: string }[];
       const finished = runs.filter(r => r.status === 'completed' && r.conclusion);
       ciSampled = finished.length;
       if (finished.length) {
         ciPassRate = Math.round((finished.filter(r => r.conclusion === 'success').length / finished.length) * 100);
-        const durs = finished.map(r => hours(r.createdAt, r.updatedAt) * 60).filter(d => d >= 0);
-        if (durs.length) ciMeanMinutes = Math.round(durs.reduce((a, b) => a + b, 0) / durs.length);
+        // `updatedAt` puede cambiar semanas despues: mediana y tope de 6 h.
+        const durs = finished.map(r => hours(r.startedAt, r.updatedAt) * 60).filter(d => d >= 0 && d <= 360);
+        const typical = median(durs);
+        if (typical !== null) ciMeanMinutes = Math.round(typical);
       }
     } catch { /* idem */ }
   }
@@ -138,15 +140,15 @@ export function deriveGhDora(g: GhSignals): {
   const down = g.unavailableReason ?? 'gh no autenticado o no instalado';
   const medLead = median(g.prLeadDays);
   const prLeadTime: MetricValue = medLead !== null
-    ? measured(`${medLead.toFixed(1)}`, 'dias (PR creado -> merge)', src,
-        { reason: `mediana de ${g.prLeadDays.length} PRs mergeados` })
+    ? proxy(`${medLead.toFixed(1)}`, 'dias (PR creado -> merge)', src,
+        `mediana de ${g.prLeadDays.length} PRs mergeados; no incluye el despliegue`)
     : g.available
       ? ND(src, 'gh disponible pero sin PRs mergeados en la ventana')
       : ND(src, down);
 
   const prFrequency: MetricValue = g.prsPerWeek > 0
-    ? measured(`${g.prsPerWeek.toFixed(1)}`, 'PRs mergeados/semana', src,
-        { reason: `últimos 90 dias, ${g.prsSampled} PRs muestreados` })
+    ? proxy(`${g.prsPerWeek.toFixed(1)}`, 'PRs mergeados/semana', src,
+        `últimos 90 dias; un merge no es un despliegue${g.prsSampled >= PR_LIMIT ? `; muestra topada en ${PR_LIMIT} PRs (cota inferior)` : ''}`)
     : g.available
       ? ND(src, 'sin merges de PR en los últimos 90 días')
       : ND(src, down);

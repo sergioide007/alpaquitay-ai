@@ -36,8 +36,8 @@ describe('githubMetrics (gh CLI opcional)', () => {
     expect(g.prsSampled).toBe(3);
     expect(g.ciPassRate).toBe(50); // 1 success de 2 completados
     const d = deriveGhDora(g);
-    expect(d.prLeadTime.status).toBe('measured');
-    expect(d.prFrequency.status).toBe('measured');
+    expect(d.prLeadTime.status).toBe('proxy');
+    expect(d.prFrequency.status).toBe('proxy');
     expect(d.ciHealth.status).toBe('measured');
     expect(d.mttr.status).toBe('unavailable'); // sin issues de incidente
     expect(d.mttr.reason).toMatch(/incidente/);
