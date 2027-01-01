@@ -10,6 +10,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [3.19.0] — 2026-12-31
+
 ### Fixed
 - The DORA report no longer assigns an Elite/High/Medium/Low level from Git or GitHub proxies.
 - PR lead time and merge frequency are reported as proxies, not as measured deployments.
